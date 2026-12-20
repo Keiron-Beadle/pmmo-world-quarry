@@ -27,7 +27,7 @@ class Client {
     const draw = toTable({ rect: (x, y, w, h, c) => { num(x, y, w, h); color(c); this.drawn.push(''); }, text: (x, y, t, s, c) => { num(x, y, s); assert.equal(typeof t, 'string'); color(c); this.drawn.push(t); }, billboard: num, opacity: num, button: (id, x, y, w, h, label) => { num(x, y, w, h); this.drawn.push(label); } });
     const scene = toTable({ model: (id, model, x, y, z, yaw) => { num(x, y, z, yaw); assert.ok(world.files.includes(`models/${model}.json`), model); this.models.push({ id, model, x, z }); }, particles: () => { this.fx++; }, light: () => { this.fx++; } });
     const audio = toTable({ play: c => { assert.ok(world.files.includes(`audio/${c}.wav`), c); this.sounds.push(c); } });
-    const g = { shared: new Table(), view: this.view, draw, scene, audio, camera: toTable({ shake: num }), net: toTable({ send: (n, d) => { this.sent.push([n, fromTable(d)]); } }), ui: toTable({ open: m => { this.menu = m; }, close: () => { this.menu = null; } }), ipairs, hook: this.hooks.table, math: toTable(math) };
+    const g = { shared: new Table(), view: this.view, draw, scene, audio, camera: toTable({ shake: num }), net: toTable({ start: n => { this.message = [n]; }, writeUInt: (v, bits) => { assert.equal(bits, 8); this.message.push(v); }, send: () => { this.sent.push(this.message); } }), ui: toTable({ open: m => { this.menu = m; }, close: () => { this.menu = null; } }), ipairs, hook: this.hooks.table, math: toTable(math) };
     this.tokens = CLIENT.reduce((n, f) => n + run(read(f), g, { client: true }), 0);
   }
   frame() {
@@ -45,7 +45,7 @@ class Game {
     for (const [k, v] of shared.map) assert.equal(typeof v, 'number', `shared.${k} must be a plain number`);
     this.receivers = {};
     run(read('scripts/entities/pickaxe.luau'), { ecs });
-    run(read('scripts/server/quarry.luau'), { shared, ecs, net: toTable({ receive: (n, fn) => { this.receivers[n] = fn; } }), HZ, hook: this.hooks.table, pairs, ipairs, math: toTable(math), input: toTable({ bind: (k, r) => { this.binds[k] = r; } }), tonumber });
+    run(read('scripts/server/quarry.luau'), { shared, ecs, net: toTable({ receive: (n, fn) => { this.receivers[n] = fn; }, readUInt: bits => { assert.equal(bits, 8); return this.inbox.shift(); } }), HZ, hook: this.hooks.table, pairs, ipairs, math: toTable(math), input: toTable({ bind: (k, r) => { this.binds[k] = r; } }), tonumber });
     this.hooks.fire('Start');
   }
   spawn(id) {
@@ -62,7 +62,8 @@ class Game {
   leave(p) { this.players = this.players.filter(x => x !== p); }
   // A pickaxe swing by a player standing at x, z.
   swing(p, x, z) { const data = { Owner: { id: p.id, x, z }, ToolInput: { tick: this.tick } }; this.on.PrimaryPressed(toTable({ get: (_, n) => toTable(data[n]), set: (_, n, v) => { checkFields(fromTable(v), n); p.anim = fromTable(v); } })); }
-  send(p, name, data) { checkFields(data, 'message'); this.receivers[name](this.api(p), toTable(data)); }
+  // A message from a client: each value is one byte.
+  send(p, name, ...bytes) { this.inbox = bytes; this.receivers[name](bytes.length * 8, this.api(p)); }
   use(p, key, id) { assert.ok(key in this.binds); const e = this.entities.get(id); assert.ok(e, `no entity ${id}`); this.hooks.fire('Input', this.api(p), key, e); }
   step(n = 1) {
     while (n--) {
@@ -87,7 +88,7 @@ class Game {
   // Press a key that needs no target, standing `dx, dz` from the middle of your plot.
   press(p, key, dx = 0, dz = 0) { assert.ok(key in this.binds); const at = PLOTS[p.view.plot - 1]; p.x = at.x + dx; p.z = at.z + dz; this.hooks.fire('Input', this.api(p), key); this.step(); }
   // Buy crate `i` at its shelf, carry it home and unbox it on clear ground.
-  shop(p, i) { p.x = -10 + i * 4; p.z = -21; this.send(p, 'buy', { track: i }); this.step(); }
+  shop(p, i) { p.x = -10 + i * 4; p.z = -21; this.send(p, 'buy', i); this.step(); }
   buy(p, i) { this.shop(p, i); this.press(p, 'B', ...[[0, 0], [-5, -4], [4, 4], [-5, 5]][i - 1]); }
 }
 const S = o => ({ v: 2, day: TODAY, ...o }); // a save from this version
@@ -108,7 +109,7 @@ test('mine, sell, buy crates at the shop, carry them home and unbox them', () =>
   g.use(p, 'Mouse1', 'depot1'); g.step(); assert.equal(p.view.stock, '1', 'a click does not sell');
   g.use(p, 'E', 'depot1'); g.step(); assert.equal(p.view.coins, '1');
   g.shop(p, 1); assert.match(p.notice, /Pick head costs 20 coins/);
-  g.grind(p, 20); g.step(); const had = +p.view.coins; /* the save lags the purse */ p.x = 0; p.z = 0; g.send(p, 'buy', { track: 1 }); g.step(); assert.equal(p.view.crate, 0, 'no purchase from outside the shop'); g.send(p, 'buy', { track: 9 }); g.shop(p, 1);
+  g.grind(p, 20); g.step(); const had = +p.view.coins; /* the save lags the purse */ p.x = 0; p.z = 0; g.send(p, 'buy', 1); g.step(); assert.equal(p.view.crate, 0, 'no purchase from outside the shop'); g.send(p, 'buy', 9); g.send(p, 'buy'); g.shop(p, 1);
   assert.equal(p.view.crate, 1); assert.equal(p.store.crate, 1, 'a crate in hand survives leaving'); assert.equal(p.store.coins, had - 20, 'paid on the spot, and saved');
   p.client.view.set('player', toTable({ x: 0, y: 0.9, z: -8 }));
   assert.ok(p.client.frame().some(t => /^Carrying: Pick head/.test(t))); assert.equal(p.client.models[0].model, 'crate1');
@@ -192,7 +193,7 @@ test('the screen reacts to swings, sales and purchases, and draws the goats', ()
   c.view.set('target', toTable({ distance: 2, Machine: g.entities.get('m1_3').data.get('Machine') })); assert.ok(c.frame().includes('[E]  Pick up the Goat in a box to move it'));
   c.view.set('target', toTable({ distance: 2, Crate: g.entities.get('shelf2').data.get('Crate') })); assert.ok(c.frame().includes('[E]  Buy Smelter kit for 352 coins'));
   c.hooks.fire('Input', 'E', true); assert.equal(c.menu, 'buy'); c.drawn = []; c.hooks.fire('DrawMenu', 'buy'); assert.ok(c.drawn.includes('Price:  352 coins') && c.drawn.includes('You have:  Level 2'));
-  c.hooks.fire('Click', 'buy', 'buy'); assert.deepEqual(c.sent.pop(), ['buy', { track: 2 }]); assert.equal(c.menu, null);
+  c.hooks.fire('Click', 'buy', 'buy'); assert.deepEqual(c.sent.pop(), ['buy', 2]); assert.equal(c.menu, null);
   c.view.set('target', toTable({ distance: 2, Rock: { plot: 2 } })); assert.ok(c.frame().includes('[Click]  Lend a hand: you both get paid'));
   for (const e of g.entities.values()) c.hooks.fire('DrawWorld', toTable({ distance: 5, ...Object.fromEntries(e.data) }));
   for (let i = 0; i < 600; i++) { c.frame(); const [x, z] = [c.models[0].x, c.models[0].z]; assert.ok(x >= -76.1 && x <= -70 && z <= -68 && z >= -75, `goat at ${x},${z}`); }
@@ -245,9 +246,9 @@ test('the ledger lists what you have and what is next, and closes', () => {
 
 test('the lift goes only to caverns you have opened, and their ore nodes pay, crumble and grow back', () => {
   const g = new Game(), p = g.join('Ana', S({ depth: 2 })), q = g.join('Bo', S({})); g.step(2);
-  g.send(q, 'ride', { layer: 1 }); assert.equal(q.at, undefined, 'a new player cannot go down');
-  g.send(p, 'ride', { layer: 3 }); assert.equal(p.at, undefined); g.send(p, 'ride', { layer: 9.5 }); g.send(p, 'ride', { layer: -1 }); assert.equal(p.at, undefined);
-  g.send(p, 'ride', { layer: 2 }); assert.deepEqual(p.at, { x: -75, y: -11.1, z: -121 }); g.step(); assert.equal(p.view.where, 2);
+  g.send(q, 'ride', 1); assert.equal(q.at, undefined, 'a new player cannot go down');
+  g.send(p, 'ride', 3); assert.equal(p.at, undefined); g.send(p, 'ride', 99); g.send(p, 'ride'); assert.equal(p.at, undefined);
+  g.send(p, 'ride', 2); assert.deepEqual(p.at, { x: -75, y: -11.1, z: -121 }); g.step(); assert.equal(p.view.where, 2);
   const before = p.store.coins ?? 0; g.use(p, 'E', 'node2_1'); g.step(HZ); assert.equal(p.store.coins - before, 1 * 3 * 3, 'power 1, value 3 at depth 2, three times over');
   g.use(q, 'E', 'node2_1'); g.step(); assert.equal(q.view.mined, 0, 'no pay in a cavern you have not opened');
   g.step(20); g.swing(p, -75 + 11, -125 - 12); g.step(); assert.equal(p.view.mined, 2, 'the pickaxe works on nodes');
@@ -259,5 +260,5 @@ test('the lift goes only to caverns you have opened, and their ore nodes pay, cr
   const c = p.client; c.frame(); c.view.set('target', toTable({ distance: 2, Lift: { layer: 0, plot: 2 } })); c.hooks.fire('Input', 'E', true); assert.equal(c.menu ?? null, null, 'not at a neighbour\'s shaft');
   c.view.set('target', toTable({ distance: 2, Lift: { layer: 0, plot: 1 } })); c.hooks.fire('Input', 'E', true); assert.equal(c.menu, 'lift');
   c.drawn = []; c.hooks.fire('DrawMenu', 'lift'); assert.ok(c.drawn.includes('Hell') && c.drawn.includes('Crypts: blocked, dig it out') && c.drawn.length <= 64);
-  c.hooks.fire('Click', 'lift', 'L2'); assert.deepEqual(c.sent, [['ride', { layer: 2 }]]); assert.equal(c.menu, null);
+  c.hooks.fire('Click', 'lift', 'L2'); assert.deepEqual(c.sent, [['ride', 2]]); assert.equal(c.menu, null);
 });

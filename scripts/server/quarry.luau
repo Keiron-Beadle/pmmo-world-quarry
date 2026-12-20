@@ -349,7 +349,10 @@ local function ride(player, layer)
     end
     profile.where = layer
 end
-net.receive("ride", function(player, data) ride(player, math.floor(tonumber(data.layer) or -1)) end)
+-- A message is one byte: which cavern.
+net.receive("ride", function(bits, player)
+    if bits == 8 then ride(player, net.readUInt(8)) end
+end)
 
 -- The way down is blocked. Each swing at the blockage spends coins on digging
 -- it out, so going deeper takes both money and time. What is spent is kept.
@@ -392,9 +395,10 @@ end
 -- shelf the server saw this player press E at, and only for a little while.
 -- Buying is confirmed from a popup on the client, which says which shelf it
 -- was opened at. The server checks the player is standing in the shop.
-net.receive("buy", function(player, data)
+net.receive("buy", function(bits, player)
+    if bits ~= 8 then return end
     local profile = profiles[player.id]
-    local i = math.floor(tonumber(data.track) or 0)
+    local i = net.readUInt(8)
     if not profile or not tracks[i] then return end
     if player.x and (math.abs(player.x) > 10 or player.z > -11 or player.z < -25) then return end
     local cost = price(profile, i)

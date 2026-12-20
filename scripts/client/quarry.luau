@@ -445,8 +445,16 @@ hook.Add("Click", "Quarry.ledger", function(menu, button)
         return
     end
     for i, id in ipairs(buttons) do
-        if button == id then net.send("ride", {layer = i}) end
+        if button == id then
+            net.start("ride")
+            net.writeUInt(i, 8)
+            net.send()
+        end
     end
-    if button == "buy" then net.send("buy", {track = picked}) end
+    if button == "buy" then
+        net.start("buy")
+        net.writeUInt(picked, 8)
+        net.send()
+    end
     ui.close()
 end)

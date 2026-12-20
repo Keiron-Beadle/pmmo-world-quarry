@@ -246,7 +246,7 @@ out('models/pickaxe.json', [
   part('cone', [0, 0.85, 0.38], [0.1, 0.3, 0.1], 'c9d1d9', { ...STEEL, ...held, rotation: [1.5708, 0, 0] }),
 ]);
 out('materials.json', { steel: { metallic: 0.9, roughness: 0.25 }, wood: { metallic: 0, roughness: 0.7, pattern: 'wood' }, stone: { metallic: 0, roughness: 0.86, pattern: 'stone' }, brick: { metallic: 0, roughness: 0.92, pattern: 'masonry' }, slate: { metallic: 0.06, roughness: 0.6, pattern: 'shingles' }, canvas: { metallic: 0, roughness: 0.9, pattern: 'canvas' } });
-out('hud.json', { progress: { hidden: true }, quests: { hidden: true }, flight: { hidden: true }, pack: { hidden: true } });
+out('hud.json', { progress: { hidden: true }, flight: { hidden: true } }); // the game now rejects a pack entry
 
 // ---- Sounds: [start, length, from Hz, to Hz, volume, noise share] -----------
 const RATE = 22050;
