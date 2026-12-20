@@ -88,22 +88,17 @@ out('maps/quarry.json', {
 
 // The upgrade list and the caverns, written into both scripts. A shared script
 // holds only plain numbers, so each side gets its own copy of these lists.
-const STAGES = [
-  ['pick', 15, '15', 'Steel pick'],
-  ['smelter', 50, '50', 'Smelter'],
-  ['worker', 150, '150', 'Hire a goat'],
-  ['vein', 500, '500', 'Copper vein'],
-  ['pick', 1200, '1200', 'Jackhammer'],
-  ['worker', 3000, '3000', 'Second goat'],
-  ['drill', 8000, '8000', 'Drill rig'],
-  ['vein', 20000, '20k', 'Silver vein'],
-  ['worker', 50000, '50k', 'Third goat'],
-  ['pick', 120000, '120k', 'Diamond bit'],
-  ['vein', 300000, '300k', 'Gold vein'],
+// What the shop sells: key, name, what it does, first price, and how much dearer each one gets.
+// Prices were tuned in a simulation so that reaching Hell takes about nine hours and ninety trips.
+const TRACKS = [
+  ['pick', 'Pick head', 'More ore every swing', 20, 2, 'b9c2cc'],
+  ['smelt', 'Smelter kit', 'Sells your ore, and for more', 80, 2.1, 'ff8a2a'],
+  ['goat', 'Goat in a box', 'Hauls ore all day', 200, 2.15, 'f3ead2'],
+  ['drill', 'Drill rig', 'Mines on its own, fast', 8000, 2.25, 'ffd23e'],
 ];
 const data = `-- DATA BEGIN (written by tools/build.mjs; edit there)
-local STAGES = {
-${STAGES.map(([kind, cost, price, name]) => `    {kind = "${kind}", cost = ${cost}, price = "${price}", name = "${name}"},`).join('\n')}
+local TRACKS = {
+${TRACKS.map(([key, name, blurb, base, growth, color]) => `    {key = "${key}", name = "${name}", blurb = "${blurb}", base = ${base}, growth = ${growth}, color = "${color}"},`).join('\n')}
 }
 local LAYERS = {
 ${LAYERS.map(l => `    {name = "${l.name}", ore = "${l.oreName}", color = "${l.ore}", x = ${l.x}, z = ${l.z}},`).join('\n')}
@@ -181,6 +176,12 @@ out('models/pad.json', [
   part('cube', [0, 0.06, 0], [1.8, 0.12, 1.8], '3b4a3f'),
   part('cube', [0, 0.14, 0], [1.4, 0.05, 1.4], '7df08a', { glow: true, ink: false }),
 ]);
+// A crate for each thing the shop sells, and the same crate on a shelf.
+TRACKS.forEach(([, , , , , color], i) => {
+  const box = y => [part('cube', [0, y + 0.35, 0], [0.8, 0.7, 0.8], 'a9794a'), part('cube', [0, y + 0.35, 0], [0.84, 0.2, 0.84], color), part('cube', [0, y + 0.72, 0], [0.3, 0.04, 0.3], color, { glow: true, ink: false })];
+  out(`models/crate${i + 1}.json`, box(0));
+  out(`models/shelf${i + 1}.json`, [part('cube', [0, 0.45, 0], [1.4, 0.1, 1], '6b4a33'), ...[[-0.6, -0.4], [0.6, -0.4], [-0.6, 0.4], [0.6, 0.4]].map(([x, z]) => part('pole', [x, 0.22, z], [0.1, 0.45, 0.1], '4b3326')), ...box(0.5)]);
+});
 out('models/sign.json', [
   part('pole', [0, 0.7, 0], [0.16, 1.4, 0.16], '4b3326'),
   part('cube', [0, 1.45, 0], [0.4, 0.08, 0.4], 'ffe14a', { glow: true, ink: false }),

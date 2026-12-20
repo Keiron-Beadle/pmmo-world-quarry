@@ -82,7 +82,10 @@ class Game {
     }
     return (this.tick - t) / HZ;
   }
+  // Buy crate `i` at its shelf, carry it home and unbox it.
+  buy(p, i) { this.use(p, 'E', `shelf${i}`); this.send(p, 'buy', {}); this.use(p, 'E', `pad${p.view.plot}`); this.step(); }
 }
+const S = o => ({ v: 2, day: TODAY, ...o }); // a save from this version
 
 test('the package fits the limits', () => {
   assert.ok(world.files.length <= 128);
@@ -93,29 +96,35 @@ test('the package fits the limits', () => {
   assert.ok(CLIENT.reduce((n, f) => n + Buffer.byteLength(read(f)), 0) <= 32768);
 });
 
-test('mine, sell, and buy the whole upgrade list in a sensible time', () => {
+test('mine, sell, buy crates at the shop, carry them home and unbox them', () => {
   const g = new Game(), p = g.join('Ana'); g.step(2);
   assert.equal(p.view.plot, 1);
   g.use(p, 'Mouse1', 'rock1'); g.step(); assert.equal(p.view.stock, '1'); assert.equal(p.view.coins, '0');
   g.use(p, 'Mouse1', 'depot1'); g.step(); assert.equal(p.view.stock, '1', 'a click does not sell');
   g.use(p, 'E', 'depot1'); g.step(); assert.equal(p.view.coins, '1');
-  g.use(p, 'E', 'pad1'); g.step(); assert.match(p.notice, /Steel pick costs 15 coins/);
-  let total = 0; const names = [];
-  for (let stage = 0; stage < 11; stage++) {
-    const pad = g.entities.get('pad1').data.get('Pad'); names.push(pad.name);
-    total += g.grind(p, parseInt(pad.cost), 7200); g.use(p, 'E', 'pad1'); g.step();
-    assert.equal(p.store.stage, stage + 1);
-  }
-  assert.deepEqual([names[0], names[1], names[6], names[10]], ['Steel pick', 'Smelter', 'Drill rig', 'Gold vein']);
-  console.log(`whole list: ${Math.round(total)}s`); assert.ok(total > 900 && total < 3600, `whole list took ${Math.round(total)}s of steady mining`);
-  assert.equal(g.entities.get('depot1').data.get('Model').id, 'rig'); assert.equal(g.entities.get('rock1').data.get('Model').id, 'rock4');
-  assert.deepEqual(g.entities.get('pad1').data.get('Pad'), { plot: 1, name: 'Everything owned', cost: '' }); assert.equal(p.view.next, 'Dig to Tunnels');
-  const before = p.store.coins; g.step(10 * HZ); assert.ok(p.store.coins > before, 'machines earn with no clicks');
+  g.use(p, 'E', 'pad1'); g.step(); assert.match(p.notice, /Buy a crate at the shop/);
+  g.send(p, 'buy', {}); g.step(); assert.equal(p.view.crate, 0, 'no purchase without standing at a shelf');
+  g.use(p, 'E', 'shelf1'); g.send(p, 'buy', {}); g.step(); assert.match(p.notice, /Pick head costs 20 coins/);
+  g.grind(p, 20); g.step(); const had = +p.view.coins; /* the save lags the purse */ g.use(p, 'E', 'shelf1'); g.send(p, 'buy', {}); g.step();
+  assert.equal(p.view.crate, 1); assert.equal(p.store.crate, 1, 'a crate in hand survives leaving'); assert.equal(p.store.coins, had - 20, 'paid on the spot, and saved');
+  p.client.view.set('player', toTable({ x: 0, y: 0.9, z: -8 }));
+  assert.ok(p.client.frame().some(t => /^Carrying: Pick head/.test(t))); assert.equal(p.client.models[0].model, 'crate1');
+  g.use(p, 'E', 'shelf2'); g.send(p, 'buy', {}); g.step(); assert.match(p.notice, /Carry home the crate you have/);
+  g.use(p, 'E', 'pad1'); g.step(); assert.match(p.notice, /Pick head unboxed: level 1/);
+  assert.deepEqual([p.store.pick, p.store.crate, p.view.l1, p.view.p1], [1, 0, 'Level 1', '40']);
+  // Any order: a smelter, two goats, more picks.
+  let total = 0; for (const i of [2, 1, 3, 1, 2, 3]) { total += g.grind(p, parseInt(p.view['p' + i]), 7200); g.buy(p, i); }
+  assert.deepEqual([p.store.pick, p.store.smelt, p.store.goat], [3, 2, 2]);
+  console.log(`six crates: ${Math.round(total)}s`); assert.ok(total > 5 && total < 600, `six crates took ${Math.round(total)}s of steady mining`);
+  assert.equal(g.entities.get('depot1').data.get('Model').id, 'smelter'); assert.equal(p.view.next, 'Dig to Tunnels');
+  const before = p.store.coins; g.step(10 * HZ); const made = p.store.coins - before; assert.ok(made > 140 && made <= 160, `two goats at 16 a second made ${made} in ten seconds with no clicks`);
   // Digging deeper keeps everything and pays double from then on.
-  const rate = p.view.rate; g.send(p, 'dig', {}); g.step(HZ);
-  assert.equal(p.store.depth, 1); assert.equal(p.store.stage, 11); assert.notEqual(p.view.rate, rate);
-  assert.equal(g.entities.get('sign1').data.get('Sign').detail, 'Reached Tunnels'); assert.equal(p.view.next, 'Dig to Old Mine'); assert.equal(p.view.dig, '1.5M');
+  const rate = p.view.rate; g.grind(p, 100); g.send(p, 'dig', {}); g.step(HZ);
+  assert.equal(p.store.depth, 1); assert.equal(p.store.pick, 3); assert.notEqual(p.view.rate, rate); assert.equal(g.entities.get('rock1').data.get('Model').id, 'rock2');
+  assert.equal(g.entities.get('sign1').data.get('Sign').detail, 'Reached Tunnels'); assert.equal(p.view.next, 'Dig to Old Mine'); assert.equal(p.view.dig, '800k');
   const poor = g.join('Bo'); g.step(2); g.send(poor, 'dig', {}); g.step(); assert.equal(poor.view.depth, 0); assert.match(poor.notice, /Digging to Tunnels costs 100 coins/);
+  // A save from before the shop starts again.
+  const old = g.join('Cy', { coins: 999, stage: 11, depth: 3, total: 5000 }); g.step(HZ); assert.deepEqual([old.view.coins, old.view.depth, old.store.v, old.store.coins], ['0', 0, 2, 0]);
 });
 
 test('an autoclicker gains nothing past the limit', () => {
@@ -128,7 +137,7 @@ test('plots are found and claimed, one each, and a returning player gets theirs 
   const g = new Game(), a = g.join('Ana', {}, false, false); g.step(2);
   assert.equal(a.view.plot, undefined); assert.equal(a.view.coins, '0'); assert.ok(a.client.frame().some(t => /Find a free plot/.test(t)));
   assert.deepEqual(g.entities.get('sign5').data.get('Sign'), { title: 'Free plot', detail: 'Press E to claim it', plot: 5, free: true }); assert.ok(!g.entities.has('rock5'));
-  g.use(a, 'E', 'sign5'); g.step(HZ); assert.equal(a.view.plot, 5); assert.equal(a.store.home, 5); assert.deepEqual([a.view.px, a.view.pz], [-78, -20]);
+  g.use(a, 'E', 'sign5'); g.step(HZ); assert.equal(a.view.plot, 5); assert.equal(a.store.home, 5); 
   assert.equal(g.entities.get('sign5').data.get('Sign').title, 'Ana'); for (const part of ['rock5', 'depot5', 'pad5', 'plift5']) assert.ok(g.entities.has(part), part);
   g.use(a, 'E', 'sign6'); g.step(); assert.match(a.notice, /already have a plot/); assert.ok(!g.entities.has('rock6'));
   const b = g.join('Bo', {}, false, false); g.step(2); g.use(b, 'E', 'sign5'); g.step(); assert.equal(b.view.plot, undefined);
@@ -142,35 +151,38 @@ test('plots are found and claimed, one each, and a returning player gets theirs 
 });
 
 test('a quarry with a smelter earns while away, at half speed, for four hours at most', () => {
-  const seen = 1797000000, store = h => ({ coins: 0, stock: 0, stage: 7, total: 5000, seen: seen - h * 3600, day: TODAY });
-  const rate = 2 * (2 * 2 + 1 * 10); // two goats and a drill on copper
-  const g = new Game(), a = g.join('A', store(1)), b = g.join('B', store(100)), c = g.join('C', { ...store(1), stage: 1 }), d = g.join('D');
-  assert.equal(a.store.coins, 3600 * rate / 2); assert.equal(b.store.coins, 4 * 3600 * rate / 2); assert.equal(c.store.coins, 0); assert.equal(d.store.coins ?? 0, 0);
-  g.step(2); assert.match(a.view.away, /^While you were away:  \+50400 coins$/); assert.equal(d.view.away, undefined);
+  const seen = 1797000000, store = h => S({ smelt: 1, goat: 2, drill: 1, total: 5000, seen: seen - h * 3600 });
+  const rate = 1.5 * (2 * 4 + 1 * 20); // two goats and a drill, through one smelter
+  const g = new Game(), a = g.join('A', store(1)), b = g.join('B', store(100)), c = g.join('C', { ...store(1), smelt: 0 }), d = g.join('D');
+  assert.equal(a.store.coins, 3600 * rate / 2); assert.equal(b.store.coins, 4 * 3600 * rate / 2); assert.equal(c.store.coins ?? 0, 0); assert.equal(d.store.coins ?? 0, 0);
+  g.step(2); assert.match(a.view.away, /^While you were away:  \+75600 coins$/); assert.equal(d.view.away, undefined);
   assert.ok(a.client.frame().includes(a.view.away)); assert.ok(a.client.sounds.includes('back'));
   g.step(10 * HZ); assert.equal(a.view.away, undefined);
 });
 
 test('a late profile replaces the guest quarry and keeps the plot', () => {
   const g = new Game(), p = g.join('Ana', {}, true); g.step(2); assert.deepEqual(p.store, {}, 'nothing is saved over a profile still loading');
-  p.store = { coins: 700, stock: 0, stage: 4, total: 900, seen: 1797000000, day: TODAY };
+  p.store = S({ coins: 700, depth: 1, total: 900, seen: 1797000000 });
   g.hooks.fire('ProfileReady', g.api(p)); g.step(2);
   assert.equal(p.view.plot, 1); assert.equal(p.view.coins, '700'); assert.equal(g.entities.get('rock1').data.get('Model').id, 'rock2');
 });
 
 test('the screen reacts to swings, sales and purchases, and draws the goats', () => {
-  const g = new Game(), p = g.join('Ana', { coins: 5000, stock: 0, stage: 2, total: 0, seen: 0, day: TODAY }), q = g.join('Bo', { coins: 0, stock: 0, stage: 9, total: 0, seen: 0, day: TODAY }); g.step(2);
+  const g = new Game(), p = g.join('Ana', S({ coins: 5000, pick: 1, smelt: 2 })), q = g.join('Bo', S({ goat: 3 })); g.step(2);
   const c = p.client; c.frame(); assert.deepEqual(c.sounds, []); assert.equal(c.models.length, 3, "Bo's three goats are visible to Ana");
-  g.use(p, 'Mouse1', 'rock1'); g.step(); assert.ok(c.frame().includes('+2')); assert.deepEqual(c.sounds, ['pick']);
-  g.use(p, 'E', 'pad1'); g.step(); assert.ok(c.frame().includes('Upgraded!')); assert.deepEqual(c.sounds, ['pick', 'buy']); assert.equal(c.models.length, 4);
-  c.view.set('target', toTable({ distance: 2, Pad: g.entities.get('pad1').data.get('Pad') })); assert.ok(c.frame().some(t => /^\[E\]  Buy Copper vein for 500 coins$/.test(t)));
+  g.use(p, 'Mouse1', 'rock1'); g.step(); assert.ok(c.frame().includes('+6')); assert.deepEqual(c.sounds, ['pick']);
+  g.buy(p, 3); assert.ok(c.frame().includes('Upgraded!')); assert.deepEqual(c.sounds, ['pick', 'buy']); assert.equal(c.models.length, 4);
+  c.view.set('target', toTable({ distance: 2, Pad: g.entities.get('pad1').data.get('Pad') })); assert.ok(c.frame().includes('Bring a crate from the shop in town'));
+  c.view.set('target', toTable({ distance: 2, Crate: g.entities.get('shelf2').data.get('Crate') })); assert.ok(c.frame().includes('[E]  Buy Smelter kit for 352 coins'));
+  c.hooks.fire('Input', 'E', true); assert.equal(c.menu, 'buy'); c.drawn = []; c.hooks.fire('DrawMenu', 'buy'); assert.ok(c.drawn.includes('Price:  352 coins') && c.drawn.includes('You have:  Level 2'));
+  c.hooks.fire('Click', 'buy', 'buy'); assert.deepEqual(c.sent.pop(), ['buy', {}]); assert.equal(c.menu, null);
   c.view.set('target', toTable({ distance: 2, Rock: { plot: 2 } })); assert.ok(c.frame().includes('[Click]  Lend a hand: you both get paid'));
   for (const e of g.entities.values()) c.hooks.fire('DrawWorld', toTable({ distance: 5, ...Object.fromEntries(e.data) }));
   for (let i = 0; i < 600; i++) { c.frame(); const [x, z] = [c.models[0].x, c.models[0].z]; assert.ok(x >= -76.1 && x <= -70 && z <= -68 && z >= -75, `goat at ${x},${z}`); }
 });
 
 test('the board keeps the five richest and survives a restart', () => {
-  const g = new Game(); ['A', 'B', 'C', 'D', 'E', 'F'].forEach((n, i) => g.join(n, { total: 100 * (i + 1), day: TODAY })); g.step(HZ);
+  const g = new Game(); ['A', 'B', 'C', 'D', 'E', 'F'].forEach((n, i) => g.join(n, S({ total: 100 * (i + 1) }))); g.step(HZ);
   const board = g.entities.get('board').data;
   assert.deepEqual([1, 2, 3, 4, 5].map(i => board.get('Board')[`score${i}`]), [600, 500, 400, 300, 200]); assert.equal(board.get('Lines').n1, '1   F');
 });
@@ -184,36 +196,36 @@ test('the pickaxe mines at your rock, helps at a neighbour\'s, and a click never
 });
 
 test('swings in a row build a chain, and a rich seam pays five times over', () => {
-  const g = new Game(), p = g.join('Ana', { stage: 2, day: TODAY }); g.step(2);
+  const g = new Game(), p = g.join('Ana', S({ pick: 1 })); g.step(2);
   for (let i = 0; i < 60; i++) { g.use(p, 'E', 'rock1'); g.step(10); }
-  assert.equal(p.view.combo, 50); assert.equal(p.view.swing, '+3', 'a full chain nearly doubles a swing of 2');
+  assert.equal(p.view.combo, 50); assert.equal(p.view.swing, '+5', 'a full chain nearly doubles a swing of 3');
   g.step(120); assert.equal(p.view.combo, 0);
   let t = 0; while (!(p.view.seam > 0)) { g.step(); assert.ok(++t < 200 * HZ, 'a seam turns up'); }
-  g.use(p, 'E', 'rock1'); g.step(); assert.equal(p.view.swing, '+10'); assert.ok(p.client.frame().some(x => /RICH SEAM/.test(x)));
+  g.use(p, 'E', 'rock1'); g.step(); assert.equal(p.view.swing, '+15'); assert.ok(p.client.frame().some(x => /RICH SEAM/.test(x)));
   g.step(13 * HZ); assert.equal(p.view.seam, 0);
 });
 
 test('the first visit each day pays a bonus that grows for days in a row', () => {
-  const day = d => ({ stage: 3, day: TODAY - d, streak: 3 }), g = new Game();
+  const day = d => S({ goat: 1, day: TODAY - d, streak: 3 }), g = new Game();
   const a = g.join('A', day(1)), b = g.join('B', day(2)), c = g.join('C', day(0)); g.step(HZ);
   assert.deepEqual([a, b, c].map(p => [p.store.streak, p.store.day]), [[4, TODAY], [1, TODAY], [3, TODAY]]);
-  assert.match(a.view.daily, /^Day 4 bonus:  \+960 coins$/); assert.match(b.view.daily, /\+240 coins/); assert.equal(c.view.daily, undefined);
+  assert.match(a.view.daily, /^Day 4 bonus:  \+1920 coins$/); assert.match(b.view.daily, /\+480 coins/); assert.equal(c.view.daily, undefined);
 });
 
-test('the ledger lists every upgrade and closes', () => {
-  const g = new Game(), p = g.join('Ana', { stage: 3, day: TODAY }); g.step(2); const c = p.client;
+test('the ledger lists what you have and what is next, and closes', () => {
+  const g = new Game(), p = g.join('Ana', S({ pick: 3 })); g.step(2); const c = p.client;
   c.frame(); c.hooks.fire('Input', 'Q', true); assert.equal(c.menu, 'ledger');
   c.drawn = []; c.hooks.fire('DrawMenu', 'ledger'); assert.ok(c.drawn.length <= 64);
-  assert.ok(c.drawn.includes('Gold vein') && c.drawn.includes('300k') && c.drawn.filter(t => t === 'owned').length === 3);
+  assert.ok(c.drawn.includes('Pick head') && c.drawn.includes('Level 3') && c.drawn.includes('next 160') && c.drawn.includes('Drill rig'));
   c.hooks.fire('Click', 'ledger', 'close'); assert.equal(c.menu, null);
 });
 
 test('the lift goes only to caverns you have opened, and their ore nodes pay, crumble and grow back', () => {
-  const g = new Game(), p = g.join('Ana', { stage: 2, depth: 2, day: TODAY }), q = g.join('Bo', { day: TODAY }); g.step(2);
+  const g = new Game(), p = g.join('Ana', S({ depth: 2 })), q = g.join('Bo', S({})); g.step(2);
   g.send(q, 'ride', { layer: 1 }); assert.equal(q.at, undefined, 'a new player cannot go down');
   g.send(p, 'ride', { layer: 3 }); assert.equal(p.at, undefined); g.send(p, 'ride', { layer: 9.5 }); g.send(p, 'ride', { layer: -1 }); assert.equal(p.at, undefined);
   g.send(p, 'ride', { layer: 2 }); assert.deepEqual(p.at, { x: -75, y: -11.1, z: -121 }); g.step(); assert.equal(p.view.where, 2);
-  const before = p.store.coins ?? 0; g.use(p, 'E', 'node2_1'); g.step(HZ); assert.equal(p.store.coins - before, 2 * 3 * 3, 'power 2, value 3 at depth 2, three times over');
+  const before = p.store.coins ?? 0; g.use(p, 'E', 'node2_1'); g.step(HZ); assert.equal(p.store.coins - before, 1 * 3 * 3, 'power 1, value 3 at depth 2, three times over');
   g.use(q, 'E', 'node2_1'); g.step(); assert.equal(q.view.mined, 0, 'no pay in a cavern you have not opened');
   g.step(20); g.swing(p, -75 + 11, -125 - 12); g.step(); assert.equal(p.view.mined, 2, 'the pickaxe works on nodes');
   for (let i = 0; i < 30; i++) { g.use(p, 'E', 'node2_1'); g.step(8); }
@@ -223,7 +235,7 @@ test('the lift goes only to caverns you have opened, and their ore nodes pay, cr
   // The menu: twelve caverns, only the opened ones enabled, and a click asks for the ride.
   const c = p.client; c.frame(); c.view.set('target', toTable({ distance: 2, Lift: { layer: 0, plot: 2 } })); c.hooks.fire('Input', 'E', true); assert.equal(c.menu ?? null, null, 'not at a neighbour\'s shaft');
   c.view.set('target', toTable({ distance: 2, Lift: { layer: 0, plot: 1 } })); c.hooks.fire('Input', 'E', true); assert.equal(c.menu, 'lift');
-  c.drawn = []; c.hooks.fire('DrawMenu', 'lift'); assert.ok(c.drawn.includes('Hell') && c.drawn.includes('Dig to Crypts   6M') && c.drawn.length <= 64);
+  c.drawn = []; c.hooks.fire('DrawMenu', 'lift'); assert.ok(c.drawn.includes('Hell') && c.drawn.some(t => /^Dig to Crypts   4(\.\d)?M$/.test(t)) && c.drawn.length <= 64);
   c.hooks.fire('Click', 'lift', 'dig'); assert.deepEqual(c.sent.pop(), ['dig', {}]);
   c.hooks.fire('Click', 'lift', 'L2'); assert.deepEqual(c.sent, [['ride', { layer: 2 }]]); assert.equal(c.menu, null);
 });

@@ -47,6 +47,14 @@
     "scripts/client/quarry.luau",
     "scripts/entities/pickaxe.luau",
     "scripts/server/quarry.luau",
-    "scripts/shared/rules.luau"
+    "scripts/shared/rules.luau",
+    "models/crate1.json",
+    "models/crate2.json",
+    "models/crate3.json",
+    "models/crate4.json",
+    "models/shelf1.json",
+    "models/shelf2.json",
+    "models/shelf3.json",
+    "models/shelf4.json"
   ]
 }

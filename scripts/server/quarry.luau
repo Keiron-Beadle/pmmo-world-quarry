@@ -1,13 +1,14 @@
--- Quarry Tycoon. Every player gets a plot. They mine its rock face by hand, sell
--- ore at the depot, and buy their way down one list of upgrades: better picks,
--- a smelter that sells for them, hired goats, drill rigs and richer veins. A
--- quarry with a smelter keeps earning while its owner is away.
+-- Quarry Tycoon. Players find a free plot and claim it. They mine its rock face
+-- by hand and sell ore at the depot. The shop in town sells crates: a better
+-- pick, a smelter that sells for them, goats and drill rigs. A crate is carried
+-- home and unboxed on the plot. The lift on each plot digs down to caverns that
+-- pay more. A quarry with a smelter keeps earning while its owner is away.
 --
 -- The server owns all of it. Clients only draw, and react to numbers changing.
 local rules = {
     click_limit = 12,   -- most swings a second that count
-    worker_rate = 2,    -- ore a second from each goat
-    drill_rate = 10,    -- ore a second from each drill rig
+    worker_rate = 4,    -- ore a second from each goat
+    drill_rate = 20,    -- ore a second from each drill rig
     away_share = 0.5,   -- an unattended quarry works at half speed
     seam = 5,           -- swings pay this many times over during a rich seam
     combo = 0.02,       -- each swing in a chain adds this much, up to shared.COMBO_MAX
@@ -20,22 +21,12 @@ local rules = {
     stock_limit = 250,  -- ore the depot holds before a smelter is built
     cap = 2000000000,   -- saved numbers are signed 32-bit
 }
-local POWER = {1, 2, 3, 5}   -- ore a swing, by pick
-local VALUE = {1, 2, 5, 12}  -- coins an ore, by vein
-local VEINS = {"Stone", "Copper", "Silver", "Gold"}
 -- DATA BEGIN (written by tools/build.mjs; edit there)
-local STAGES = {
-    {kind = "pick", cost = 15, price = "15", name = "Steel pick"},
-    {kind = "smelter", cost = 50, price = "50", name = "Smelter"},
-    {kind = "worker", cost = 150, price = "150", name = "Hire a goat"},
-    {kind = "vein", cost = 500, price = "500", name = "Copper vein"},
-    {kind = "pick", cost = 1200, price = "1200", name = "Jackhammer"},
-    {kind = "worker", cost = 3000, price = "3000", name = "Second goat"},
-    {kind = "drill", cost = 8000, price = "8000", name = "Drill rig"},
-    {kind = "vein", cost = 20000, price = "20k", name = "Silver vein"},
-    {kind = "worker", cost = 50000, price = "50k", name = "Third goat"},
-    {kind = "pick", cost = 120000, price = "120k", name = "Diamond bit"},
-    {kind = "vein", cost = 300000, price = "300k", name = "Gold vein"},
+local TRACKS = {
+    {key = "pick", name = "Pick head", blurb = "More ore every swing", base = 20, growth = 2, color = "b9c2cc"},
+    {key = "smelt", name = "Smelter kit", blurb = "Sells your ore, and for more", base = 80, growth = 2.1, color = "ff8a2a"},
+    {key = "goat", name = "Goat in a box", blurb = "Hauls ore all day", base = 200, growth = 2.15, color = "f3ead2"},
+    {key = "drill", name = "Drill rig", blurb = "Mines on its own, fast", base = 8000, growth = 2.25, color = "ffd23e"},
 }
 local LAYERS = {
     {name = "Tunnels", ore = "Copper", color = "c8793d", x = -125, z = -125},
@@ -67,9 +58,9 @@ local PLOTS = {
     {x = 45, z = 70, out = 1},
 }
 -- DATA END
-local stages = STAGES
-local DEEPER = 1500000 -- digging to the second cavern costs this; each one after costs more by the square of its number
-local FIRST_DIG = 100 -- ponytail: cheap so the caverns can be looked at; raise it once they are known to work
+local tracks = TRACKS
+local DIG = 50000 -- digging to cavern n costs this times n to the fourth
+local FIRST_DIG = 100 -- ponytail: cheap so the caverns can be looked at; drop this line's use once they are known to work
 local BOARD_SIZE = 5
 
 local now = 0
@@ -78,35 +69,33 @@ local owners = {}   -- plot number -> player ID
 local outbox = {}   -- player ID -> notice
 local top = {}      -- richest quarries, by coins ever earned
 
-local function nextStage(profile)
-    local stage = stages[profile.stage + 1]
-    if stage then return {name = stage.name, cost = stage.cost} end
-    return {name = "Everything owned", cost = 0, done = true}
+-- What the next crate of one kind costs this player.
+local function price(profile, i)
+    local cost = tracks[i].base
+    for _ = 1, profile[tracks[i].key] do cost = math.min(rules.cap, cost * tracks[i].growth) end
+    return math.floor(cost)
 end
 
 -- What it costs to dig the shaft down to the next cavern, or nil at the bottom.
 local function digCost(profile)
     if profile.depth >= #LAYERS then return nil end
-    return profile.depth == 0 and FIRST_DIG or math.min(rules.cap, DEEPER * profile.depth * profile.depth)
+    local n = profile.depth + 1
+    return profile.depth == 0 and FIRST_DIG or math.min(rules.cap, DIG * n * n * n * n)
 end
 
--- Work out what a quarry has from how many upgrades were bought.
+-- Work out what a quarry has from the crates unboxed on it.
 local function tally(profile)
-    local have = {pick = 0, worker = 0, drill = 0, vein = 0, smelter = 0}
-    for i = 1, math.min(profile.stage, #stages) do
-        local kind = stages[i].kind
-        have[kind] = have[kind] + 1
-    end
-    profile.power = POWER[have.pick + 1]
-    profile.tier = have.vein + 1
-    profile.workers = have.worker
-    profile.drills = have.drill
-    profile.smelter = have.smelter > 0
-    profile.value = VALUE[profile.tier] * (1 + profile.depth) -- each level down pays that much more
-    profile.rate = (have.worker * rules.worker_rate + have.drill * rules.drill_rate) * profile.value -- coins a second
+    profile.power = 1 + 2 * profile.pick -- ore a swing
+    profile.tier = math.min(4, 1 + profile.depth) -- how the rock face looks
+    profile.workers = math.min(3, profile.goat) -- goats drawn; they all count
+    profile.drills = profile.drill
+    profile.smelter = profile.smelt > 0
+    profile.value = (1 + profile.depth) * (1 + 0.5 * profile.smelt) -- coins an ore
+    profile.rate = (profile.goat * rules.worker_rate + profile.drill * rules.drill_rate) * profile.value -- coins a second
 end
 
 local function earn(profile, coins)
+    coins = math.floor(coins)
     profile.coins = math.min(rules.cap, profile.coins + coins)
     profile.total = math.min(rules.cap, profile.total + coins)
 end
@@ -139,12 +128,10 @@ local function build(plot)
         return
     end
     place("plift" .. plot, "lift", x + shared.LIFT_X, z + shared.LIFT_OUT * out, 3, 3.6):set("Lift", {layer = 0, plot = plot})
-    sign:set("Sign", {plot = plot, title = profile.name, detail = profile.depth > 0 and "Reached " .. LAYERS[math.min(profile.depth, #LAYERS)].name or VEINS[profile.tier] .. " quarry"})
+    sign:set("Sign", {plot = plot, title = profile.name, detail = profile.depth > 0 and "Reached " .. LAYERS[math.min(profile.depth, #LAYERS)].name or "Surface quarry"})
     place("rock" .. plot, "rock" .. profile.tier, x, z + shared.ROCK_OUT * out, 3.4, 2.6):set("Rock", {plot = plot})
     place("depot" .. plot, profile.drills > 0 and "rig" or profile.smelter and "smelter" or "depot", x + shared.DEPOT_X, z, 2.4, 2):set("Depot", {plot = plot})
-    local nxt = nextStage(profile)
-    local name, cost = nxt.name, nxt.cost
-    place("pad" .. plot, "pad", x + shared.PAD_X, z, 1.8, 1.3):set("Pad", {plot = plot, name = name, cost = nxt.done and "" or cost .. " coins"})
+    place("pad" .. plot, "pad", x + shared.PAD_X, z, 1.8, 1.3):set("Pad", {plot = plot, name = "Delivery pad", cost = "Unbox crates here"})
 end
 
 local function publish()
@@ -188,6 +175,11 @@ hook.Add("Start", "Quarry.setup", function()
     for plot = shared.PLOTS + 1, 16 do
         for _, part in ipairs({"sign", "rock", "depot", "pad"}) do remove(part .. plot) end
     end
+    -- The shop in town: a shelf for each kind of crate.
+    place("shop", "sign", 0, -13.5, 0.6, 1.6):set("Sign", {title = "Quarry Supplies", detail = "Buy a crate, carry it home"})
+    for i, track in ipairs(tracks) do
+        place("shelf" .. i, "shelf" .. i, -15 + i * 6, -12, 1.5, 1.4):set("Crate", {track = i, name = track.name, blurb = track.blurb})
+    end
     -- In every cavern, a lift back up and some ore.
     for i, layer in ipairs(LAYERS) do
         place("lift" .. i, "lift", layer.x, layer.z, 3, 3.6):set("Lift", {layer = i})
@@ -205,7 +197,8 @@ hook.Add("Start", "Quarry.setup", function()
 end)
 
 -- ---- Saving -----------------------------------------------------------------
-local KEYS = {"coins", "stock", "stage", "total", "seen", "depth", "day", "streak", "home"}
+local KEYS = {"coins", "stock", "total", "seen", "depth", "day", "streak", "home", "pick", "smelt", "goat", "drill", "crate", "v"}
+local VERSION = 2 -- progress saved before the shop existed is wiped
 
 local function save(player)
     local profile = profiles[player.id]
@@ -231,6 +224,10 @@ local function arrive(player, ready)
     for _, key in ipairs(KEYS) do
         profile[key] = player:read(key) or 0
         profile.saved[key] = profile[key]
+    end
+    if profile.v ~= VERSION then
+        for _, key in ipairs({"coins", "stock", "total", "depth", "pick", "smelt", "goat", "drill", "crate"}) do profile[key] = 0 end
+        profile.v = VERSION
     end
     tally(profile)
     -- Keep the plot claimed this session, or take back the one from last time if it is free.
@@ -393,28 +390,44 @@ local function sell(player, profile)
     end
 end
 
-local function buy(player, profile)
-    local nxt = nextStage(profile)
-    local name, cost = nxt.name, nxt.cost
-    if nxt.done then
-        outbox[player.id] = "You own every upgrade. Dig deeper from your lift."
+-- Buying is confirmed from a popup on the client, so it only counts for the
+-- shelf the server saw this player press E at, and only for a little while.
+net.receive("buy", function(player)
+    local profile = profiles[player.id]
+    local i = profile and profile.shelf
+    if not i or now - profile.shelfAt > 30 * HZ then return end
+    local cost = price(profile, i)
+    if not profile.plot then
+        outbox[player.id] = "Claim a plot first: you need somewhere to put it."
+    elseif profile.crate > 0 then
+        outbox[player.id] = "Carry home the crate you have first."
+    elseif profile.coins < cost then
+        outbox[player.id] = tracks[i].name .. " costs " .. cost .. " coins."
+    else
+        profile.coins = profile.coins - cost
+        profile.crate = i
+        save(player)
+        outbox[player.id] = "Carry it to your plot and unbox it on the delivery pad."
+    end
+end)
+
+local function unbox(player, profile)
+    local track = tracks[profile.crate]
+    if not track then
+        outbox[player.id] = "Buy a crate at the shop in town and carry it here."
         return
     end
-    if profile.coins < cost then
-        outbox[player.id] = name .. " costs " .. cost .. " coins."
-        return
-    end
-    profile.coins = profile.coins - cost
-    profile.stage = profile.stage + 1
+    profile[track.key] = profile[track.key] + 1
+    profile.crate = 0
     profile.bought = profile.bought + 1
     tally(profile)
-    if profile.smelter and profile.stock > 0 then -- the new smelter clears the depot
+    if profile.smelter and profile.stock > 0 then -- the smelter clears the depot
         earn(profile, profile.stock * profile.value)
         profile.stock = 0
     end
     save(player)
     build(profile.plot)
-    outbox[player.id] = "Bought: " .. name
+    outbox[player.id] = track.name .. " unboxed: level " .. profile[track.key]
 end
 
 hook.Add("Input", "Quarry.use", function(player, key, entity)
@@ -426,6 +439,11 @@ hook.Add("Input", "Quarry.use", function(player, key, entity)
     elseif entity:has("Lift") then
         -- Going down is chosen from a menu on the client; any lift below goes up.
         if key == "E" and entity:get("Lift").layer > 0 then ride(player, 0) end
+        return
+    end
+    local crate = entity:get("Crate")
+    if crate then
+        if key == "E" then profile.shelf, profile.shelfAt = crate.track, now end
         return
     end
     local sign = entity:get("Sign")
@@ -449,7 +467,7 @@ hook.Add("Input", "Quarry.use", function(player, key, entity)
     elseif entity:has("Depot") then
         sell(player, profile)
     else
-        buy(player, profile)
+        unbox(player, profile)
     end
 end)
 
@@ -487,25 +505,26 @@ end
 
 -- Clients print numbers with a decimal point, so everything shown is sent as text.
 local function viewOf(profile)
-    local at = centre(profile.plot or 0) -- nil until they claim a plot
-    local nxt = nextStage(profile)
     local dig = digCost(profile)
-    local goal = nxt.done and dig or nxt.cost -- what the progress bar counts towards
     local data = {
-        plot = profile.plot, px = at and at.x, pz = at and at.z, out = at and at.out,
+        plot = profile.plot, crate = profile.crate,
         coins = short(profile.coins), stock = "" .. profile.stock, smelter = profile.smelter,
         rate = "+" .. short(profile.rate) .. " /s", swing = "+" .. short(profile.hit or 0),
-        stage = profile.stage, depth = profile.depth, where = profile.where or 0, rides = profile.rides or 0, chain = "x" .. profile.combo, deeper = profile.deeper or 0, helped = profile.helped or 0,
+        depth = profile.depth, where = profile.where or 0, rides = profile.rides or 0, chain = "x" .. profile.combo, deeper = profile.deeper or 0, helped = profile.helped or 0,
         combo = now - profile.last <= rules.combo_gap * HZ and profile.combo or 0,
         seam = math.max(0, ((profile.seamUntil or 0) - now) / HZ),
         streak = "Day " .. profile.streak, daily = now < (profile.awayUntil or 0) and profile.daily or nil,
-        next = nxt.done and (dig and "Dig to " .. LAYERS[profile.depth + 1].name or "The bottom of the world") or nxt.name,
-        cost = goal and short(goal) or "", ready = goal ~= nil and profile.coins >= goal,
-        progress = goal and goal > 0 and math.min(1, profile.coins / goal) or 1,
+        next = dig and "Dig to " .. LAYERS[profile.depth + 1].name or "The bottom of the world",
+        progress = dig and math.min(1, profile.coins / dig) or 1,
         dig = dig and short(dig) or "", digReady = dig ~= nil and profile.coins >= dig,
         mined = profile.mined, bought = profile.bought, sold = profile.sold or 0,
         away = now < (profile.awayUntil or 0) and profile.away or nil,
     }
+    -- What each shelf charges this player, and how many of each they have unboxed.
+    for i, track in ipairs(tracks) do
+        data["p" .. i] = short(price(profile, i))
+        data["l" .. i] = "Level " .. profile[track.key]
+    end
     -- How many goats work each plot, so every client can draw the nearest ones.
     for plot = 1, shared.PLOTS do
         local owner = profiles[owners[plot]]
@@ -532,7 +551,7 @@ hook.Add("Step", "Quarry.run", function(tick, players)
                 earn(profile, whole)
             end
             -- Now and then the rock shows a rich seam, for whoever is there to swing at it.
-            if profile.stage + profile.depth > 0 and now >= (profile.seamAt or 0) then
+            if (profile.power > 1 or profile.rate > 0 or profile.depth > 0) and now >= (profile.seamAt or 0) then
                 if profile.seamAt then profile.seamUntil = now + shared.SEAM_SECONDS * HZ end
                 profile.seamAt = now + (75 + (now + id * 37) % 60) * HZ
             end

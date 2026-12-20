@@ -3,18 +3,11 @@
 -- floating numbers. The goats are local models walking a loop, so they cost the
 -- server nothing.
 -- DATA BEGIN (written by tools/build.mjs; edit there)
-local STAGES = {
-    {kind = "pick", cost = 15, price = "15", name = "Steel pick"},
-    {kind = "smelter", cost = 50, price = "50", name = "Smelter"},
-    {kind = "worker", cost = 150, price = "150", name = "Hire a goat"},
-    {kind = "vein", cost = 500, price = "500", name = "Copper vein"},
-    {kind = "pick", cost = 1200, price = "1200", name = "Jackhammer"},
-    {kind = "worker", cost = 3000, price = "3000", name = "Second goat"},
-    {kind = "drill", cost = 8000, price = "8000", name = "Drill rig"},
-    {kind = "vein", cost = 20000, price = "20k", name = "Silver vein"},
-    {kind = "worker", cost = 50000, price = "50k", name = "Third goat"},
-    {kind = "pick", cost = 120000, price = "120k", name = "Diamond bit"},
-    {kind = "vein", cost = 300000, price = "300k", name = "Gold vein"},
+local TRACKS = {
+    {key = "pick", name = "Pick head", blurb = "More ore every swing", base = 20, growth = 2, color = "b9c2cc"},
+    {key = "smelt", name = "Smelter kit", blurb = "Sells your ore, and for more", base = 80, growth = 2.1, color = "ff8a2a"},
+    {key = "goat", name = "Goat in a box", blurb = "Hauls ore all day", base = 200, growth = 2.15, color = "f3ead2"},
+    {key = "drill", name = "Drill rig", blurb = "Mines on its own, fast", base = 8000, growth = 2.25, color = "ffd23e"},
 }
 local LAYERS = {
     {name = "Tunnels", ore = "Copper", color = "c8793d", x = -125, z = -125},
@@ -59,7 +52,11 @@ local float = 1   -- 0 to 1, the "+N" rising from the rock
 local cheer = 1   -- 0 to 1, the "Bought" flash
 local greeted = false
 local glow = 0
-local stages = STAGES
+local tracks = TRACKS
+local prices = {"p1", "p2", "p3", "p4"}
+local levels = {"l1", "l2", "l3", "l4"}
+local crates = {"crate1", "crate2", "crate3", "crate4"}
+local picked = 1 -- the shelf the buy popup is about
 local deeper = -1
 local helped = -1
 local thanks = 1  -- 0 to 1, the "a neighbour helped" note
@@ -80,7 +77,8 @@ hook.Add("Update", "Quarry.react", function(dt)
     clock = clock + dt
     float = math.min(1, float + dt * 1.6)
     cheer = math.min(1, cheer + dt * 0.8)
-    local rock = {x = game.px, y = 1.4, z = game.pz + shared.ROCK_OUT * game.out}
+    local home = plots[game.plot]
+    local rock = {x = home.x, y = 1.4, z = home.z + shared.ROCK_OUT * home.out}
     -- Down a cavern the sparks fly where the player stands, at whichever node they are working.
     if game.where > 0 and view.player.x then rock = {x = view.player.x, y = shared.FLOOR + 1.4, z = view.player.z} end
     if mined < 0 then -- first snapshot: nothing happened yet
@@ -126,13 +124,13 @@ hook.Add("Update", "Quarry.react", function(dt)
     if game.sold ~= sold then
         sold = game.sold
         audio.play("sell")
-        scene.particles({x = game.px + shared.DEPOT_X, y = 1.6, z = game.pz}, {color = "ffd92e", size = 0.14, lifetime = 0.8, amount = 30, speed = 4})
+        scene.particles({x = home.x + shared.DEPOT_X, y = 1.6, z = home.z}, {color = "ffd92e", size = 0.14, lifetime = 0.8, amount = 30, speed = 4})
     end
     if game.bought ~= bought then
         bought = game.bought
         cheer = 0
         audio.play("buy")
-        local pad = {x = game.px + shared.PAD_X, y = 1, z = game.pz}
+        local pad = {x = home.x + shared.PAD_X, y = 1, z = home.z}
         scene.light(pad, {color = "7df08a", size = 8, lifetime = 0.6, energy = 3})
         scene.particles(pad, {color = "7df08a", size = 0.16, lifetime = 1, amount = 40, speed = 5, gravity = 0})
     end
@@ -144,7 +142,7 @@ hook.Add("Update", "Quarry.react", function(dt)
     glow = glow + dt
     if game.smelter and glow > 0.4 then
         glow = 0
-        scene.light({x = game.px + shared.DEPOT_X, y = 0.8, z = game.pz + 1.4}, {color = "ff8a2a", size = 4, lifetime = 0.5, energy = 1.5})
+        scene.light({x = home.x + shared.DEPOT_X, y = 0.8, z = home.z + 1.4}, {color = "ff8a2a", size = 4, lifetime = 0.5, energy = 1.5})
     end
 end)
 
@@ -153,6 +151,10 @@ end)
 hook.Add("Render", "Quarry.goats", function(dt)
     local game = view.data
     if not game.plot then return end
+    -- A crate from the shop rides on the player's head until it is unboxed.
+    if game.crate > 0 and view.player.x then
+        scene.model("carried", crates[game.crate], view.player.x, (view.player.y or 0) + 1.9, view.player.z, 0)
+    end
     local used = 0
     for k, _ in ipairs(plots) do
         local plot = game.plot + k - 1
@@ -163,7 +165,7 @@ hook.Add("Render", "Quarry.goats", function(dt)
         local toDepot = 2.356 * out -- the model faces east at yaw 0
         local count = game[counts[plot]]
         for i, _ in ipairs(three) do
-            if i <= count and used < 16 then
+            if i <= count and used < 15 then
                 used = used + 1
                 local t = clock / 7 + i / 3 + plot / 8
                 t = t - math.floor(t)
@@ -195,9 +197,13 @@ hook.Add("Draw", "Quarry.hud", function()
     draw.text(200, 118, game.rate, 16, green)
     if not game.smelter then draw.text(200, 140, "Ore  " .. game.stock, 14, white) end
     draw.text(30, 168, game.next, 14, white)
-    draw.text(240, 168, game.cost, 14, game.ready and green or "ffffff90")
+    draw.text(240, 168, game.dig, 14, game.digReady and green or "ffffff90")
     draw.rect(30, 174, 272, 6, "ffffff20")
-    draw.rect(30, 174, 272 * game.progress, 6, game.ready and green or gold)
+    draw.rect(30, 174, 272 * game.progress, 6, game.digReady and green or gold)
+    if game.crate > 0 then
+        draw.rect(cx - 190, 144, 380, 34, ink)
+        draw.text(cx - 172, 167, "Carrying: " .. tracks[game.crate].name .. ". Unbox it on your pad.", 15, gold)
+    end
 
     if float < 1 then
         draw.opacity(1 - float * float)
@@ -240,7 +246,10 @@ hook.Add("Draw", "Quarry.hud", function()
     local target = view.target
     if not target or target.distance > shared.REACH then return end
     local part = target.Rock or target.Depot or target.Pad
-    if target.Node then
+    if target.Crate then
+        draw.rect(cx - 190, h - 56, 380, 36, ink)
+        draw.text(cx - 172, h - 32, "[E]  Buy " .. target.Crate.name .. " for " .. game[prices[target.Crate.track]] .. " coins", 16, white)
+    elseif target.Node then
         draw.rect(cx - 190, h - 56, 380, 36, ink)
         draw.text(cx - 172, h - 32, "[Click] or [E]  Mine " .. target.Node.ore, 16, white)
     elseif target.Lift then
@@ -261,7 +270,8 @@ hook.Add("Draw", "Quarry.hud", function()
         elseif target.Depot then
             line = game.smelter and "The smelter sells your ore as you mine" or "[E]  Sell " .. game.stock .. " ore"
         else
-            line = "[E]  Buy " .. game.next .. " for " .. game.cost .. " coins"
+            line = "Bring a crate from the shop in town"
+            if game.crate > 0 then line = "[E]  Unbox your " .. tracks[game.crate].name end
         end
     end
     draw.rect(cx - 190, h - 56, 380, 36, ink)
@@ -293,7 +303,14 @@ hook.Add("DrawWorld", "Quarry.signs", function(entity)
         draw.billboard(1.8, 2)
         draw.rect(0, 0, 320, 96, ink)
         draw.text(14, 40, entity.Pad.name, 26, green)
-        draw.text(14, 76, entity.Pad.cost .. " coins", 22, white)
+        draw.text(14, 76, entity.Pad.cost, 22, white)
+    elseif entity.Crate and entity.distance < 14 then
+        draw.billboard(1.9, 2.2)
+        draw.rect(0, 0, 320, 96, ink)
+        draw.text(14, 34, entity.Crate.name, 26, gold)
+        draw.text(14, 58, entity.Crate.blurb, 15, white)
+        draw.text(14, 84, (view.data[prices[entity.Crate.track]] or "?") .. " coins", 20, green)
+        draw.text(200, 84, view.data[levels[entity.Crate.track]] or "", 15, "ffffffb0")
     elseif entity.Lines and entity.distance < 14 then
         local lines = entity.Lines
         draw.billboard(2.05, 3)
@@ -318,6 +335,9 @@ hook.Add("Input", "Quarry.menus", function(key, pressed)
     local target = view.target
     if key == "Q" then
         ui.open("ledger")
+    elseif key == "E" and target and target.Crate and target.distance <= shared.REACH then
+        picked = target.Crate.track
+        ui.open("buy")
     elseif key == "E" and target and target.Lift and target.Lift.plot == view.data.plot and target.distance <= shared.REACH then
         ui.open("lift")
     end
@@ -343,20 +363,31 @@ hook.Add("DrawMenu", "Quarry.ledger", function(menu)
         draw.button("close", x + 110, y + 450, 180, 36, "Stay here", "304b3a", "fff3d7", true)
         return
     end
+    -- The shop's popup: what the crate is, what it costs, and a choice.
+    if menu == "buy" then
+        local track = tracks[picked]
+        draw.rect(x, y + 120, 400, 220, "14102cf0")
+        draw.rect(x + 20, y + 140, 56, 56, track.color)
+        draw.text(x + 92, y + 164, track.name, 24, gold)
+        draw.text(x + 92, y + 188, track.blurb, 14, white)
+        draw.text(x + 20, y + 232, "You have:  " .. game[levels[picked]], 15, "ffffffb0")
+        draw.text(x + 20, y + 258, "Price:  " .. game[prices[picked]] .. " coins", 18, green)
+        draw.button("buy", x + 20, y + 284, 172, 40, "Buy", "6b5a14", "ffe14a", true)
+        draw.button("close", x + 208, y + 284, 172, 40, "Cancel", "304b3a", "fff3d7", true)
+        return
+    end
     draw.rect(x, y, 400, 500, "14102cf0")
     draw.text(x + 20, y + 36, "Quarry ledger", 24, gold)
     draw.text(x + 20, y + 60, game.streak .. " in a row", 14, white)
-    for i, stage in ipairs(stages) do
-        local done = i <= game.stage
-        local color = "ffffff70"
-        if done then color = green end
-        if i == game.stage + 1 then
-            color = gold
-            draw.rect(x + 12, y + 66 + i * 26, 376, 24, "ffffff14")
-        end
-        draw.text(x + 20, y + 84 + i * 26, stage.name, 15, color)
-        draw.text(x + 300, y + 84 + i * 26, done and "owned" or stage.price, 15, color)
+    for i, track in ipairs(tracks) do
+        draw.rect(x + 20, y + 54 + i * 60, 8, 44, track.color)
+        draw.text(x + 40, y + 74 + i * 60, track.name, 18, white)
+        draw.text(x + 40, y + 94 + i * 60, track.blurb, 13, "ffffffb0")
+        draw.text(x + 270, y + 74 + i * 60, game[levels[i]], 15, green)
+        draw.text(x + 270, y + 94 + i * 60, "next " .. game[prices[i]], 13, gold)
     end
+    draw.text(x + 20, y + 370, "Buy crates at the shop in town and carry", 13, "ffffffb0")
+    draw.text(x + 20, y + 388, "them home, one at a time.", 13, "ffffffb0")
     draw.text(x + 20, y + 400, "Dig your shaft deeper from the lift on your", 13, "ffffffb0")
     draw.text(x + 20, y + 418, "plot: every cavern down pays more.", 13, "ffffffb0")
     draw.button("close", x + 110, y + 440, 180, 40, "Close", "304b3a", "fff3d7", true)
@@ -367,5 +398,6 @@ hook.Add("Click", "Quarry.ledger", function(menu, button)
         if button == id then net.send("ride", {layer = i}) end
     end
     if button == "dig" then net.send("dig", {}) end
+    if button == "buy" then net.send("buy", {}) end
     ui.close()
 end)
