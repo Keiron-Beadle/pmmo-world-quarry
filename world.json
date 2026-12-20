@@ -1,0 +1,33 @@
+{
+  "name": "Quarry Tycoon",
+  "engine_version": 1,
+  "entry_map": "quarry",
+  "max_players": 8,
+  "files": [
+    "hud.json",
+    "materials.json",
+    "audio/back.wav",
+    "audio/buy.wav",
+    "audio/no.wav",
+    "audio/pick.wav",
+    "audio/sell.wav",
+    "models/board.json",
+    "models/depot.json",
+    "models/drill.json",
+    "models/loaded.json",
+    "models/pad.json",
+    "models/pine.json",
+    "models/rock.json",
+    "models/rock1.json",
+    "models/rock2.json",
+    "models/rock3.json",
+    "models/rock4.json",
+    "models/sign.json",
+    "models/smelter.json",
+    "models/tuft.json",
+    "models/worker.json",
+    "scripts/client/quarry.luau",
+    "scripts/server/quarry.luau",
+    "scripts/shared/rules.luau"
+  ]
+}

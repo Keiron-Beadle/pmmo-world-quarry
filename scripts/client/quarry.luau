@@ -1,0 +1,183 @@
+-- Everything here is for show. The server counts swings, sales and purchases;
+-- this script watches those counters change and answers with sound, sparks and
+-- floating numbers. The goats are local models walking a loop, so they cost the
+-- server nothing.
+local ink = "14102cc0"
+local gold = "ffe14a"
+local white = "ffffff"
+local green = "8df06a"
+
+local clock = 0
+local mined = -1
+local bought = -1
+local sold = -1
+local float = 1   -- 0 to 1, the "+N" rising from the rock
+local cheer = 1   -- 0 to 1, the "Bought" flash
+local greeted = false
+local glow = 0
+
+local eight = {1, 2, 3, 4, 5, 6, 7, 8}
+local three = {1, 2, 3}
+-- Names are spelled out because a client joins the number 6 to text as "6.0".
+local counts = {"w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8"}
+local goats = {"g1", "g2", "g3", "g4", "g5", "g6", "g7", "g8", "g9", "g10", "g11", "g12", "g13", "g14", "g15", "g16"}
+
+hook.Add("Update", "Quarry.react", function(dt)
+    local game = view.data
+    if not game.plot then return end
+    clock = clock + dt
+    float = math.min(1, float + dt * 1.6)
+    cheer = math.min(1, cheer + dt * 0.8)
+    local rock = {x = game.px, y = 1.4, z = game.pz + shared.ROCK_OUT * game.out}
+    if mined < 0 then -- first snapshot: nothing happened yet
+        mined = game.mined
+        bought = game.bought
+        sold = game.sold
+    end
+    if game.mined ~= mined then
+        mined = game.mined
+        float = 0
+        audio.play("pick")
+        camera.shake(0.08, 0.1)
+        scene.particles(rock, {color = "c9c2b8", size = 0.12, lifetime = 0.5, amount = 10, speed = 3})
+        if game.smelter then scene.particles(rock, {color = "ffd92e", size = 0.1, lifetime = 0.6, amount = 6, speed = 4}) end
+    end
+    if game.sold ~= sold then
+        sold = game.sold
+        audio.play("sell")
+        scene.particles({x = game.px + shared.DEPOT_X, y = 1.6, z = game.pz}, {color = "ffd92e", size = 0.14, lifetime = 0.8, amount = 30, speed = 4})
+    end
+    if game.bought ~= bought then
+        bought = game.bought
+        cheer = 0
+        audio.play("buy")
+        local pad = {x = game.px + shared.PAD_X, y = 1, z = game.pz}
+        scene.light(pad, {color = "7df08a", size = 8, lifetime = 0.6, energy = 3})
+        scene.particles(pad, {color = "7df08a", size = 0.16, lifetime = 1, amount = 40, speed = 5, gravity = 0})
+    end
+    if game.away and not greeted then
+        greeted = true
+        audio.play("back")
+    end
+    -- The smelter's fire flickers.
+    glow = glow + dt
+    if game.smelter and glow > 0.4 then
+        glow = 0
+        scene.light({x = game.px + shared.DEPOT_X, y = 0.8, z = game.pz + 1.4}, {color = "ff8a2a", size = 4, lifetime = 0.5, energy = 1.5})
+    end
+end)
+
+-- Goats carry ore from each rock face to its depot and walk back empty. The
+-- game allows sixteen local models, so the player's own plot is drawn first.
+hook.Add("Render", "Quarry.goats", function(dt)
+    local game = view.data
+    if not game.plot then return end
+    local used = 0
+    for k, _ in ipairs(eight) do
+        local plot = game.plot + k - 1
+        if plot > shared.PLOTS then plot = plot - shared.PLOTS end
+        local x = -30 + math.floor((plot - 1) / 2) * 20
+        local out = 1
+        if plot > math.floor(plot / 2) * 2 then out = -1 end
+        local z = out * 18
+        local toDepot = 2.356 * out -- the model faces east at yaw 0
+        local count = game[counts[plot]]
+        for i, _ in ipairs(three) do
+            if i <= count and used < 16 then
+                used = used + 1
+                local t = clock / 7 + i / 3 + plot / 8
+                t = t - math.floor(t)
+                local share = t * 2
+                local model = "loaded"
+                local yaw = toDepot
+                if t > 0.5 then
+                    share = 2 - t * 2
+                    model = "worker"
+                    yaw = toDepot + 3.1416
+                end
+                scene.model(goats[used], model, x - 0.8 + shared.DEPOT_X * 0.75 * share, 0, z + (shared.ROCK_OUT - 1.8) * out * (1 - share) + 1.4 * share, yaw)
+            end
+        end
+    end
+end)
+
+hook.Add("Draw", "Quarry.hud", function()
+    local game = view.data
+    if not game.plot then return end
+    local w = view.width
+    local h = view.height
+    local cx = w / 2
+
+    -- Coins and income, then the next thing to buy and how close it is.
+    draw.rect(16, 92, 300, 96, ink)
+    draw.text(30, 126, game.coins, 30, gold)
+    draw.text(30, 146, "COINS", 11, "ffffff90")
+    draw.text(200, 118, game.rate, 16, green)
+    if not game.smelter then draw.text(200, 140, "Ore  " .. game.stock, 14, white) end
+    draw.text(30, 168, game.next, 14, white)
+    draw.text(240, 168, game.cost, 14, game.ready and green or "ffffff90")
+    draw.rect(30, 174, 272, 6, "ffffff20")
+    draw.rect(30, 174, 272 * game.progress, 6, game.ready and green or gold)
+
+    if float < 1 then
+        draw.opacity(1 - float * float)
+        draw.text(cx + 40, h * 0.45 - float * 40, game.swing, 28, game.smelter and gold or white)
+        draw.opacity(1)
+    end
+    if cheer < 1 then
+        draw.opacity(1 - cheer * cheer)
+        draw.text(cx - 70, h * 0.3, "Upgraded!", 34, green)
+        draw.opacity(1)
+    end
+    if game.away then
+        draw.rect(cx - 190, h * 0.2 - 26, 380, 38, ink)
+        draw.text(cx - 172, h * 0.2, game.away, 18, gold)
+    end
+
+    local target = view.target
+    if not target or target.distance > shared.REACH then return end
+    local part = target.Rock or target.Depot or target.Pad
+    if not part then return end
+    local line = "This quarry belongs to someone else"
+    if part.plot == game.plot then
+        if target.Rock then
+            line = "[Click] or [E]  Swing your pick"
+        elseif target.Depot then
+            line = game.smelter and "The smelter sells your ore as you mine" or "[E]  Sell " .. game.stock .. " ore"
+        else
+            line = "[E]  Buy " .. game.next .. " for " .. game.cost .. " coins"
+        end
+    end
+    draw.rect(cx - 190, h - 56, 380, 36, ink)
+    draw.text(cx - 172, h - 32, line, 16, white)
+end)
+
+hook.Add("DrawWorld", "Quarry.signs", function(entity)
+    if entity.distance > 30 then return end
+    if entity.Sign then
+        draw.billboard(2.2, 2.4)
+        draw.rect(0, 0, 320, 96, ink)
+        draw.text(14, 44, entity.Sign.title, 30, gold)
+        draw.text(14, 76, entity.Sign.detail, 18, white)
+    elseif entity.Pad and entity.distance < 14 then
+        draw.billboard(1.8, 2)
+        draw.rect(0, 0, 320, 96, ink)
+        draw.text(14, 40, entity.Pad.name, 26, green)
+        draw.text(14, 76, entity.Pad.cost .. " coins", 22, white)
+    elseif entity.Lines and entity.distance < 14 then
+        local lines = entity.Lines
+        draw.billboard(2.05, 3)
+        draw.rect(0, 0, 320, 96, ink)
+        draw.text(10, 15, "RICHEST QUARRIES", 13, gold)
+        draw.text(10, 33, lines.n1 or "Nobody yet. Start digging!", 13, gold)
+        draw.text(250, 33, lines.s1 or "", 13, gold)
+        draw.text(10, 48, lines.n2 or "", 13, white)
+        draw.text(250, 48, lines.s2 or "", 13, white)
+        draw.text(10, 63, lines.n3 or "", 13, white)
+        draw.text(250, 63, lines.s3 or "", 13, white)
+        draw.text(10, 78, lines.n4 or "", 13, white)
+        draw.text(250, 78, lines.s4 or "", 13, white)
+        draw.text(10, 93, lines.n5 or "", 13, white)
+        draw.text(250, 93, lines.s5 or "", 13, white)
+    end
+end)
