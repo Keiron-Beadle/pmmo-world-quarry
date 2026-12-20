@@ -15,6 +15,11 @@ local float = 1   -- 0 to 1, the "+N" rising from the rock
 local cheer = 1   -- 0 to 1, the "Bought" flash
 local greeted = false
 local glow = 0
+local stages = shared.STAGES
+local deeper = -1
+local helped = -1
+local thanks = 1  -- 0 to 1, the "a neighbour helped" note
+local pulse = 0
 
 local eight = {1, 2, 3, 4, 5, 6, 7, 8}
 local three = {1, 2, 3}
@@ -33,6 +38,27 @@ hook.Add("Update", "Quarry.react", function(dt)
         mined = game.mined
         bought = game.bought
         sold = game.sold
+        deeper = game.deeper
+        helped = game.helped
+    end
+    thanks = math.min(1, thanks + dt * 0.5)
+    if game.helped ~= helped then
+        helped = game.helped
+        thanks = 0
+        audio.play("sell")
+    end
+    if game.deeper ~= deeper then -- dug a level deeper
+        deeper = game.deeper
+        audio.play("back")
+        camera.shake(0.5, 0.8)
+        scene.particles(rock, {color = "ffd92e", size = 0.2, lifetime = 1.5, amount = 60, speed = 7})
+    end
+    -- A rich seam: the rock face shines until it runs out.
+    pulse = pulse + dt
+    if game.seam > 0 and pulse > 0.3 then
+        pulse = 0
+        scene.light(rock, {color = "ffd92e", size = 7, lifetime = 0.4, energy = 2.5})
+        scene.particles(rock, {color = "ffe680", size = 0.08, lifetime = 0.8, amount = 5, speed = 1.5, gravity = 0})
     end
     if game.mined ~= mined then
         mined = game.mined
@@ -133,12 +159,34 @@ hook.Add("Draw", "Quarry.hud", function()
         draw.rect(cx - 190, h * 0.2 - 26, 380, 38, ink)
         draw.text(cx - 172, h * 0.2, game.away, 18, gold)
     end
+    if game.daily then
+        draw.rect(cx - 190, h * 0.2 + 18, 380, 38, ink)
+        draw.text(cx - 172, h * 0.2 + 44, game.daily, 18, green)
+    end
+    draw.text(30, 204, "Level " .. game.level .. " quarry      [Q]  Ledger", 13, "ffffffb0")
+    -- A chain of swings fills the bar; it empties if you stop.
+    if game.combo > 1 then
+        draw.rect(cx - 102, h * 0.62, 204, 14, ink)
+        draw.rect(cx - 100, h * 0.62 + 2, 200 * game.combo / shared.COMBO_MAX, 10, game.combo == shared.COMBO_MAX and gold or green)
+        draw.text(cx + 110, h * 0.62 + 12, game.chain, 14, white)
+    end
+    if game.seam > 0 then
+        draw.rect(cx - 150, 92, 300, 44, "7a5a00d0")
+        draw.text(cx - 132, 118, "RICH SEAM!  Swings pay 5x", 18, gold)
+        draw.rect(cx - 150, 132, 300 * game.seam / shared.SEAM_SECONDS, 4, gold)
+    end
+    if thanks < 1 then
+        draw.opacity(1 - thanks * thanks)
+        draw.text(cx - 110, h * 0.36, "A neighbour lent a hand!", 20, green)
+        draw.opacity(1)
+    end
 
     local target = view.target
     if not target or target.distance > shared.REACH then return end
     local part = target.Rock or target.Depot or target.Pad
     if not part then return end
     local line = "This quarry belongs to someone else"
+    if target.Rock and part.plot ~= game.plot then line = "[Click]  Lend a hand: you both get paid" end
     if part.plot == game.plot then
         if target.Rock then
             line = "[Click] or [E]  Swing your pick"
@@ -180,4 +228,36 @@ hook.Add("DrawWorld", "Quarry.signs", function(entity)
         draw.text(10, 93, lines.n5 or "", 13, white)
         draw.text(250, 93, lines.s5 or "", 13, white)
     end
+end)
+
+-- The ledger: the whole upgrade list, and what digging deeper is worth.
+hook.Add("Input", "Quarry.ledger", function(key, pressed)
+    if key == "Q" and pressed and view.data.plot then ui.open("ledger") end
+end)
+
+hook.Add("DrawMenu", "Quarry.ledger", function(menu)
+    local game = view.data
+    local x = view.width / 2 - 200
+    local y = view.height / 2 - 250
+    draw.rect(x, y, 400, 500, "14102cf0")
+    draw.text(x + 20, y + 36, "Quarry ledger", 24, gold)
+    draw.text(x + 20, y + 60, "Level " .. game.level .. "   " .. game.streak .. " in a row", 14, white)
+    for i, stage in ipairs(stages) do
+        local done = i <= game.stage
+        local color = "ffffff70"
+        if done then color = green end
+        if i == game.stage + 1 then
+            color = gold
+            draw.rect(x + 12, y + 66 + i * 26, 376, 24, "ffffff14")
+        end
+        draw.text(x + 20, y + 84 + i * 26, stage.name, 15, color)
+        draw.text(x + 300, y + 84 + i * 26, done and "owned" or stage.price, 15, color)
+    end
+    draw.text(x + 20, y + 400, "Then dig a level deeper: start again,", 13, "ffffffb0")
+    draw.text(x + 20, y + 418, "and everything pays more for good.", 13, "ffffffb0")
+    draw.button("close", x + 110, y + 440, 180, 40, "Close", "304b3a", "fff3d7", true)
+end)
+
+hook.Add("Click", "Quarry.ledger", function(menu, button)
+    ui.close()
 end)

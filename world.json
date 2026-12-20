@@ -16,6 +16,7 @@
     "models/drill.json",
     "models/loaded.json",
     "models/pad.json",
+    "models/pickaxe.json",
     "models/pine.json",
     "models/rock.json",
     "models/rock1.json",
@@ -27,6 +28,7 @@
     "models/tuft.json",
     "models/worker.json",
     "scripts/client/quarry.luau",
+    "scripts/entities/pickaxe.luau",
     "scripts/server/quarry.luau",
     "scripts/shared/rules.luau"
   ]

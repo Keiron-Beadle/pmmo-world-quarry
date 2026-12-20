@@ -9,28 +9,19 @@ local rules = {
     worker_rate = 2,    -- ore a second from each goat
     drill_rate = 10,    -- ore a second from each drill rig
     away_share = 0.5,   -- an unattended quarry works at half speed
-    boost = 0.25,       -- each overclock adds this much to all income
+    seam = 5,           -- swings pay this many times over during a rich seam
+    combo = 0.02,       -- each swing in a chain adds this much, up to shared.COMBO_MAX
+    combo_gap = 1.5,    -- seconds before a chain is lost
+    help = 0.5,         -- share paid to both sides for a swing at a neighbour's rock
+    streak_limit = 7,   -- days in a row that keep raising the daily bonus
     stock_limit = 250,  -- ore the depot holds before a smelter is built
     cap = 2000000000,   -- saved numbers are signed 32-bit
 }
 local POWER = {1, 2, 3, 5}   -- ore a swing, by pick
 local VALUE = {1, 2, 5, 12}  -- coins an ore, by vein
 local VEINS = {"Stone", "Copper", "Silver", "Gold"}
--- Bought in order. After the list ends, overclocks repeat at double the cost.
-local stages = {
-    {kind = "pick", cost = 15, name = "Steel pick"},
-    {kind = "smelter", cost = 50, name = "Smelter"},
-    {kind = "worker", cost = 150, name = "Hire a goat"},
-    {kind = "vein", cost = 500, name = "Copper vein"},
-    {kind = "pick", cost = 1200, name = "Jackhammer"},
-    {kind = "worker", cost = 3000, name = "Second goat"},
-    {kind = "drill", cost = 8000, name = "Drill rig"},
-    {kind = "vein", cost = 20000, name = "Silver vein"},
-    {kind = "worker", cost = 50000, name = "Third goat"},
-    {kind = "pick", cost = 120000, name = "Diamond bit"},
-    {kind = "vein", cost = 300000, name = "Gold vein"},
-}
-local OVERCLOCK = 1000000
+local stages = shared.STAGES
+local DEEPER = 500000 -- digging a level deeper costs this, times four for each level
 local BOARD_SIZE = 5
 
 local now = 0
@@ -42,10 +33,9 @@ local top = {}      -- richest quarries, by coins ever earned
 local function nextStage(profile)
     local stage = stages[profile.stage + 1]
     if stage then return {name = stage.name, cost = stage.cost} end
-    local extra = profile.stage - #stages
-    local cost = OVERCLOCK
-    for i = 1, math.min(extra, 14) do cost = cost * 2 end
-    return {name = "Overclock " .. extra + 1, cost = math.min(rules.cap, cost)}
+    local cost = DEEPER
+    for i = 1, math.min(profile.depth, 6) do cost = cost * 4 end
+    return {name = "Dig to level " .. profile.depth + 2, cost = math.min(rules.cap, cost), deeper = true}
 end
 
 -- Work out what a quarry has from how many upgrades were bought.
@@ -55,13 +45,12 @@ local function tally(profile)
         local kind = stages[i].kind
         have[kind] = have[kind] + 1
     end
-    local boosts = math.max(0, profile.stage - #stages)
     profile.power = POWER[have.pick + 1]
     profile.tier = have.vein + 1
     profile.workers = have.worker
     profile.drills = have.drill
     profile.smelter = have.smelter > 0
-    profile.value = VALUE[profile.tier] * (1 + rules.boost * boosts)
+    profile.value = VALUE[profile.tier] * (1 + profile.depth) -- each level down pays that much more
     profile.rate = (have.worker * rules.worker_rate + have.drill * rules.drill_rate) * profile.value -- coins a second
 end
 
@@ -101,7 +90,7 @@ local function build(plot)
         for _, part in ipairs({"rock", "depot", "pad", "drill"}) do remove(part .. plot) end
         return
     end
-    sign:set("Sign", {title = profile.name, detail = VEINS[profile.tier] .. " quarry   stage " .. profile.stage})
+    sign:set("Sign", {title = profile.name, detail = VEINS[profile.tier] .. " quarry   level " .. profile.depth + 1})
     place("rock" .. plot, "rock" .. profile.tier, x, z + shared.ROCK_OUT * out, 3.4, 2.6):set("Rock", {plot = plot})
     place("depot" .. plot, profile.smelter and "smelter" or "depot", x + shared.DEPOT_X, z, 2.4, 2):set("Depot", {plot = plot})
     local nxt = nextStage(profile)
@@ -161,11 +150,12 @@ hook.Add("Start", "Quarry.setup", function()
 end)
 
 -- ---- Saving -----------------------------------------------------------------
-local KEYS = {"coins", "stock", "stage", "total", "seen"}
+local KEYS = {"coins", "stock", "stage", "total", "seen", "depth", "day", "streak"}
 
 local function save(player)
     local profile = profiles[player.id]
-    if not profile then return end
+    -- A guest's empty quarry is never written over a profile that is still loading.
+    if not profile or not profile.ready and now < profile.joined + 5 * HZ then return end
     profile.seen = math.floor(ecs.now())
     profile.coins, profile.total = math.floor(profile.coins), math.floor(profile.total)
     for _, key in ipairs(KEYS) do
@@ -179,10 +169,10 @@ end
 
 -- A signed-in profile arrives after the player joins, so this runs twice and
 -- the second pass replaces the guest's empty quarry with the real one.
-local function arrive(player)
+local function arrive(player, ready)
     local id = player.id
     local old = profiles[id]
-    local profile = {name = #player.name <= 28 and player.name or "Player " .. id, saved = {}, carry = 0, swings = 0, mined = 0, bought = 0}
+    local profile = {name = #player.name <= 28 and player.name or "Player " .. id, saved = {}, carry = 0, swings = 0, mined = 0, bought = 0, combo = 0, last = 0, ready = ready or old and old.ready, joined = old and old.joined or now}
     for _, key in ipairs(KEYS) do
         profile[key] = player:read(key) or 0
         profile.saved[key] = profile[key]
@@ -205,28 +195,67 @@ local function arrive(player)
             profile.away, profile.awayUntil = "While you were away:  +" .. paid .. " coins", now + 8 * HZ
         end
     end
+    -- A bonus for the first visit of each day, bigger for days in a row.
+    local day = math.floor(ecs.now() / 86400)
+    if profile.ready and profile.day ~= day then
+        local first = profile.day == 0 -- a first ever visit starts the count and pays nothing
+        profile.streak = profile.day == day - 1 and math.min(rules.streak_limit, profile.streak + 1) or 1
+        profile.day = day
+        if not first then
+            local bonus = profile.streak * math.max(25, math.floor(profile.rate * 120))
+            earn(profile, bonus)
+            profile.daily, profile.awayUntil = "Day " .. profile.streak .. " bonus:  +" .. bonus .. " coins", now + 8 * HZ
+        end
+    end
     save(player)
     if profile.plot then build(profile.plot) end
 end
-hook.Add("Join", "Quarry.arrive", arrive)
-hook.Add("ProfileReady", "Quarry.arrive", arrive)
+hook.Add("Join", "Quarry.arrive", function(player)
+    arrive(player, false)
+    player:spawnItem("pickaxe", true)
+end)
+hook.Add("ProfileReady", "Quarry.arrive", function(player) arrive(player, true) end)
 hook.Add("Tick", "Quarry.save", save)
 
 -- ---- Playing ----------------------------------------------------------------
 input.bind("E", shared.REACH)
-input.bind("Mouse1", shared.REACH)
+input.bind("Mouse1", shared.REACH) -- in case the pickaxe is not in hand
 
-local function mine(profile)
-    -- Swings are counted per second so an autoclicker gains nothing past the limit.
+-- Swings are counted per second so an autoclicker gains nothing past the limit.
+local function allowed(profile)
+    -- A click can arrive twice, once from the pickaxe and once as a bound key.
+    if now - (profile.swung or -9) < 4 then return false end
+    profile.swung = now
     if now - (profile.window or 0) >= HZ then profile.window, profile.swings = now, 0 end
     profile.swings = profile.swings + 1
-    if profile.swings > rules.click_limit then return end
+    return profile.swings <= rules.click_limit
+end
+
+local function mine(profile)
+    if not allowed(profile) then return end
+    -- Swings close together build a chain, and a rich seam multiplies the lot.
+    profile.combo = now - profile.last <= rules.combo_gap * HZ and math.min(shared.COMBO_MAX, profile.combo + 1) or 1
+    profile.last = now
+    local gain = profile.power * (1 + rules.combo * (profile.combo - 1))
+    if now < (profile.seamUntil or 0) then gain = gain * rules.seam end
     profile.mined = profile.mined + 1
     if profile.smelter then
-        earn(profile, profile.power * profile.value)
+        profile.hit = math.floor(gain * profile.value)
+        earn(profile, profile.hit)
     else
-        profile.stock = math.min(rules.stock_limit, profile.stock + profile.power)
+        profile.hit = math.floor(gain)
+        profile.stock = math.min(rules.stock_limit, profile.stock + profile.hit)
     end
+end
+
+-- A swing at a neighbour's rock pays both of you part of what you each make.
+local function help(profile, owner)
+    if not allowed(profile) then return end
+    profile.mined = profile.mined + 1
+    profile.hit = math.max(1, math.floor(profile.power * profile.value * rules.help))
+    earn(profile, profile.hit)
+    earn(owner, math.max(1, math.floor(owner.power * owner.value * rules.help)))
+    owner.helped = (owner.helped or 0) + 1
 end
 
 local function sell(player, profile)
@@ -251,6 +280,13 @@ local function buy(player, profile)
     profile.coins = profile.coins - cost
     profile.stage = profile.stage + 1
     profile.bought = profile.bought + 1
+    if nxt.deeper then -- start again one level down, where everything pays more
+        profile.depth = profile.depth + 1
+        profile.stage = 0
+        profile.coins = 0
+        profile.stock = 0
+        profile.deeper = (profile.deeper or 0) + 1
+    end
     tally(profile)
     if profile.smelter and profile.stock > 0 then -- the new smelter clears the depot
         earn(profile, profile.stock * profile.value)
@@ -267,7 +303,12 @@ hook.Add("Input", "Quarry.use", function(player, key, entity)
     local part = entity:get("Rock") or entity:get("Depot") or entity:get("Pad")
     if not part then return end
     if part.plot ~= profile.plot then
-        if key == "E" then outbox[player.id] = "That is " .. (profiles[owners[part.plot]] or profile).name .. "'s quarry." end
+        local owner = profiles[owners[part.plot]]
+        if entity:has("Rock") and owner then
+            help(profile, owner)
+        elseif key == "E" then
+            outbox[player.id] = "That is " .. (owner or profile).name .. "'s quarry."
+        end
     elseif entity:has("Rock") then
         mine(profile)
     elseif key ~= "E" then
@@ -276,6 +317,24 @@ hook.Add("Input", "Quarry.use", function(player, key, entity)
         sell(player, profile)
     else
         buy(player, profile)
+    end
+end)
+
+-- The pickaxe everyone holds. A swing counts when its holder stands at a rock
+-- face: their own, or a neighbour's to lend a hand.
+ecs.on("PrimaryPressed", {"Pick", "ToolInput"}, function(tool)
+    local holder = tool:get("Owner")
+    local profile = holder and profiles[holder.id]
+    if not profile then return end
+    local tick = tool:get("ToolInput").tick
+    tool:set("Animation", {clip = "swing", start = tick, finish = tick + 14})
+    for plot = 1, shared.PLOTS do
+        local owner = profiles[owners[plot]]
+        local at = centre(plot)
+        local dx, dz = holder.x - at.x, holder.z - (at.z + shared.ROCK_OUT * at.out)
+        if owner and dx * dx + dz * dz <= 16 then
+            if owner == profile then mine(profile) else help(profile, owner) end
+        end
     end
 end)
 
@@ -295,7 +354,11 @@ local function viewOf(profile)
     local data = {
         plot = profile.plot, px = x, pz = z, out = out,
         coins = short(profile.coins), stock = "" .. profile.stock, smelter = profile.smelter,
-        rate = "+" .. short(profile.rate) .. " /s", swing = "+" .. short(profile.power * (profile.smelter and profile.value or 1)),
+        rate = "+" .. short(profile.rate) .. " /s", swing = "+" .. short(profile.hit or 0),
+        stage = profile.stage, level = "" .. profile.depth + 1, chain = "x" .. profile.combo, deeper = profile.deeper or 0, helped = profile.helped or 0,
+        combo = now - profile.last <= rules.combo_gap * HZ and profile.combo or 0,
+        seam = math.max(0, ((profile.seamUntil or 0) - now) / HZ),
+        streak = "Day " .. profile.streak, daily = now < (profile.awayUntil or 0) and profile.daily or nil,
         next = name, cost = short(cost), ready = profile.coins >= cost,
         progress = math.min(1, profile.coins / cost),
         mined = profile.mined, bought = profile.bought, sold = profile.sold or 0,
@@ -323,6 +386,11 @@ hook.Add("Step", "Quarry.run", function(tick, players)
             if whole > 0 then
                 profile.carry = profile.carry - whole
                 earn(profile, whole)
+            end
+            -- Now and then the rock shows a rich seam, for whoever is there to swing at it.
+            if profile.stage + profile.depth > 0 and now >= (profile.seamAt or 0) then
+                if profile.seamAt then profile.seamUntil = now + shared.SEAM_SECONDS * HZ end
+                profile.seamAt = now + (75 + (now + id * 37) % 60) * HZ
             end
             player.view = viewOf(profile)
         end

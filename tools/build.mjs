@@ -102,6 +102,13 @@ const hat = [part('round', [0.55, 1.22, 0], [0.34, 0.2, 0.34], 'ffcf2e'), part('
 out('models/worker.json', [...goat, ...hat]);
 out('models/loaded.json', [...goat, ...hat, part('round', [-0.1, 1.05, 0], [0.5, 0.4, 0.45], 'c8793d')]);
 // models/rock.json, tuft.json and pine.json are scenery kept as plain files.
+const held = { anchor: 'pick' };
+out('models/pickaxe.json', [
+  part('pole', [0, 0.4, 0], [0.07, 0.9, 0.07], '6d4427', held),
+  part('cube', [0, 0.85, 0], [0.12, 0.1, 0.5], 'c9d1d9', { ...STEEL, ...held }),
+  part('cone', [0, 0.85, -0.38], [0.1, 0.3, 0.1], 'c9d1d9', { ...STEEL, ...held, rotation: [-1.5708, 0, 0] }),
+  part('cone', [0, 0.85, 0.38], [0.1, 0.3, 0.1], 'c9d1d9', { ...STEEL, ...held, rotation: [1.5708, 0, 0] }),
+]);
 out('materials.json', { steel: { metallic: 0.9, roughness: 0.25 } });
 out('hud.json', { progress: { hidden: true }, quests: { hidden: true }, flight: { hidden: true }, pack: { hidden: true } });
 
