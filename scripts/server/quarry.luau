@@ -24,9 +24,9 @@ local rules = {
 -- DATA BEGIN (written by tools/build.mjs; edit there)
 local TRACKS = {
     {key = "pick", name = "Pick head", blurb = "More ore every swing", base = 20, growth = 2, color = "b9c2cc"},
-    {key = "smelt", name = "Smelter kit", blurb = "Sells your ore, and for more", base = 80, growth = 2.1, color = "ff8a2a"},
-    {key = "goat", name = "Goat in a box", blurb = "Hauls ore all day", base = 200, growth = 2.15, color = "f3ead2"},
-    {key = "drill", name = "Drill rig", blurb = "Mines on its own, fast", base = 8000, growth = 2.25, color = "ffd23e"},
+    {key = "smelt", name = "Smelter kit", blurb = "Sells your ore, and for more", base = 80, growth = 2.1, color = "ff8a2a", machine = "smelter"},
+    {key = "goat", name = "Goat in a box", blurb = "Hauls ore all day", base = 200, growth = 2.15, color = "f3ead2", machine = "pen"},
+    {key = "drill", name = "Drill rig", blurb = "Mines on its own, fast", base = 8000, growth = 2.25, color = "ffd23e", machine = "drill"},
 }
 local LAYERS = {
     {name = "Tunnels", ore = "Copper", color = "c8793d", x = -125, z = -125},
@@ -102,6 +102,14 @@ end
 -- ---- Plots ------------------------------------------------------------------
 local function centre(plot) return PLOTS[plot] end
 
+-- Where a machine stands, from the centre of its plot. Saved in tenths of a
+-- metre plus 1000, so that zero means it was never placed.
+local DEFAULT = {{x = 0, z = 0}, {x = -7, z = 4}, {x = -7, z = -4}, {x = 7, z = -5}}
+local function spot(profile, i)
+    if profile["x" .. i] == 0 then return DEFAULT[i] end
+    return {x = (profile["x" .. i] - 1000) / 10, z = (profile["z" .. i] - 1000) / 10}
+end
+
 local function place(id, model, x, z, width, height)
     local entity = ecs.find(id) or ecs.spawn(id)
     entity:set("Position", {x = x, z = z, yaw = 0})
@@ -121,16 +129,26 @@ local function build(plot)
     local x, z, out = at.x, at.z, at.out
     local profile = profiles[owners[plot]]
     local sign = place("sign" .. plot, "sign", x, z + shared.SIGN_OUT * out, 0.6, 1.6)
+    remove("pad" .. plot) -- the delivery pad of an earlier version
+    -- Machines stand where their owner put them. One being carried is not there.
+    for i, track in ipairs(tracks) do
+        local id = "m" .. plot .. "_" .. i
+        if track.machine and profile and profile[track.key] > 0 and profile.moving ~= i then
+            local at = spot(profile, i)
+            place(id, track.machine, x + at.x, z + at.z, 2.2, 2):set("Machine", {plot = plot, track = i, name = track.name})
+        else
+            remove(id)
+        end
+    end
     if not profile then
         sign:set("Sign", {title = "Free plot", detail = "Press E to claim it", plot = plot, free = true})
-        for _, part in ipairs({"rock", "depot", "pad", "plift"}) do remove(part .. plot) end
+        for _, part in ipairs({"rock", "depot", "plift"}) do remove(part .. plot) end
         return
     end
     place("plift" .. plot, "lift", x + shared.LIFT_X, z + shared.LIFT_OUT * out, 3, 3.6):set("Lift", {layer = 0, plot = plot})
     sign:set("Sign", {plot = plot, title = profile.name, detail = profile.depth > 0 and "Reached " .. LAYERS[math.min(profile.depth, #LAYERS)].name or "Surface quarry"})
     place("rock" .. plot, "rock" .. profile.tier, x, z + shared.ROCK_OUT * out, 3.4, 2.6):set("Rock", {plot = plot})
-    place("depot" .. plot, profile.drills > 0 and "rig" or profile.smelter and "smelter" or "depot", x + shared.DEPOT_X, z, 2.4, 2):set("Depot", {plot = plot})
-    place("pad" .. plot, "pad", x + shared.PAD_X, z, 1.8, 1.3):set("Pad", {plot = plot, name = "Delivery pad", cost = "Unbox crates here"})
+    place("depot" .. plot, "depot", x + shared.DEPOT_X, z, 2.4, 2):set("Depot", {plot = plot})
 end
 
 hook.Add("Start", "Quarry.setup", function()
@@ -157,7 +175,7 @@ hook.Add("Start", "Quarry.setup", function()
 end)
 
 -- ---- Saving -----------------------------------------------------------------
-local KEYS = {"coins", "stock", "total", "seen", "depth", "day", "streak", "home", "pick", "smelt", "goat", "drill", "crate", "v"}
+local KEYS = {"coins", "stock", "total", "seen", "depth", "day", "streak", "home", "pick", "smelt", "goat", "drill", "crate", "v", "x2", "z2", "x3", "z3", "x4", "z4"}
 local VERSION = 2 -- progress saved before the shop existed is wiped
 
 local function save(player)
@@ -225,6 +243,7 @@ hook.Add("Tick", "Quarry.save", save)
 
 -- ---- Playing ----------------------------------------------------------------
 input.bind("E", shared.REACH)
+input.bind("F") -- put down what you carry, where you stand
 input.bind("Mouse1", shared.REACH) -- in case the pickaxe is not in hand
 
 -- Swings are counted per second so an autoclicker gains nothing past the limit.
@@ -364,32 +383,77 @@ net.receive("buy", function(player)
         profile.coins = profile.coins - cost
         profile.crate = i
         save(player)
-        outbox[player.id] = "Carry it to your plot and unbox it on the delivery pad."
+        outbox[player.id] = "Carry it to your plot and press F to unbox it."
     end
 end)
 
-local function unbox(player, profile)
-    local track = tracks[profile.crate]
-    if not track then
-        outbox[player.id] = "Buy a crate at the shop in town and carry it here."
+-- F puts down what the player carries, where they stand: a crate is unboxed,
+-- and a machine picked up to be moved is set down again. The first machine of
+-- each kind, and any machine being moved, needs clear ground on the plot.
+local function setDown(player, profile)
+    local i = profile.moving or profile.crate
+    local at = centre(profile.plot or 0)
+    if not at or i == 0 or not player.x then return end
+    local track = tracks[i]
+    local dx, dz = player.x - at.x, player.z - at.z
+    if math.abs(dx) > shared.PLOT or math.abs(dz) > shared.PLOT then
+        outbox[player.id] = "Stand on your own plot to put it down."
         return
     end
-    profile[track.key] = profile[track.key] + 1
-    profile.crate = 0
-    profile.bought = profile.bought + 1
-    tally(profile)
-    if profile.smelter and profile.stock > 0 then -- the smelter clears the depot
-        earn(profile, profile.stock * profile.value)
-        profile.stock = 0
+    if track.machine and (profile.moving or profile[track.key] == 0) then
+        local taken = {
+            {x = 0, z = shared.ROCK_OUT * at.out}, {x = shared.DEPOT_X, z = 0},
+            {x = shared.LIFT_X, z = shared.LIFT_OUT * at.out}, {x = 0, z = shared.SIGN_OUT * at.out},
+        }
+        for k, other in ipairs(tracks) do
+            if other.machine and k ~= i and profile[other.key] > 0 then taken[#taken + 1] = spot(profile, k) end
+        end
+        for _, t in ipairs(taken) do
+            if math.abs(dx - t.x) < 3 and math.abs(dz - t.z) < 3 then
+                outbox[player.id] = "Too close to something else. Step away a little."
+                return
+            end
+        end
+        profile["x" .. i], profile["z" .. i] = math.floor(dx * 10 + 0.5) + 1000, math.floor(dz * 10 + 0.5) + 1000
+    end
+    if profile.moving then
+        profile.moving = nil
+        outbox[player.id] = track.name .. " moved."
+    else
+        profile[track.key] = profile[track.key] + 1
+        profile.crate = 0
+        profile.bought = profile.bought + 1
+        tally(profile)
+        if profile.smelter and profile.stock > 0 then -- the smelter clears the depot
+            earn(profile, profile.stock * profile.value)
+            profile.stock = 0
+        end
+        outbox[player.id] = track.name .. " unboxed: level " .. profile[track.key]
     end
     save(player)
     build(profile.plot)
-    outbox[player.id] = track.name .. " unboxed: level " .. profile[track.key]
 end
 
 hook.Add("Input", "Quarry.use", function(player, key, entity)
     local profile = profiles[player.id]
-    if not profile or not entity then return end
+    if not profile then return end
+    if key == "F" then
+        setDown(player, profile)
+        return
+    end
+    if not entity then return end
+    local machine = entity:get("Machine")
+    if machine then -- pick up your own machine to move it
+        if key ~= "E" or machine.plot ~= profile.plot then return end
+        if profile.crate > 0 or profile.moving then
+            outbox[player.id] = "Put down what you are carrying first."
+        else
+            profile.moving = machine.track
+            build(profile.plot)
+            outbox[player.id] = "Carry it where you want it and press F."
+        end
+        return
+    end
     if entity:has("Node") then
         strike(profile, entity)
         return
@@ -408,7 +472,7 @@ hook.Add("Input", "Quarry.use", function(player, key, entity)
         if key == "E" and sign.free then claim(player, profile, sign.plot) end
         return
     end
-    local part = entity:get("Rock") or entity:get("Depot") or entity:get("Pad")
+    local part = entity:get("Rock") or entity:get("Depot")
     if not part then return end
     if part.plot ~= profile.plot then
         local owner = profiles[owners[part.plot]]
@@ -421,10 +485,8 @@ hook.Add("Input", "Quarry.use", function(player, key, entity)
         mine(profile)
     elseif key ~= "E" then
         return -- a mouse click only swings the pick
-    elseif entity:has("Depot") then
-        sell(player, profile)
     else
-        unbox(player, profile)
+        sell(player, profile)
     end
 end)
 
@@ -464,7 +526,7 @@ end
 local function viewOf(profile)
     local dig = digCost(profile)
     local data = {
-        plot = profile.plot, crate = profile.crate,
+        plot = profile.plot, crate = profile.crate, moving = profile.moving or 0,
         coins = short(profile.coins), stock = "" .. profile.stock, smelter = profile.smelter,
         rate = "+" .. short(profile.rate) .. " /s", swing = "+" .. short(profile.hit or 0),
         depth = profile.depth, where = profile.where or 0, chain = "x" .. profile.combo, helped = profile.helped or 0,

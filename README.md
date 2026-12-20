@@ -5,7 +5,7 @@ A world for Project MMO, for up to twelve players.
 - **Claim a plot.** You arrive in town. Find a free plot and press `E` on its sign.
 - **Mine** your rock face with your pickaxe (click) or `E`. Chain swings to fill the combo bar, and watch for a **rich seam**.
 - **Sell** ore at your depot with `E`, until you build a smelter that sells for you.
-- **Shop** in town: go into Quarry Supplies, north of the square. Greta the cashier explains things. Walk up to a shelf, press `E`, and buy a crate. Carry it home and press `E` on your delivery pad to unbox it. Picks, smelters, goats and drill rigs can be bought in any order, as many as you can afford. `Q` shows what you have.
+- **Shop** in town: go into Quarry Supplies, north of the square. Greta the cashier explains things. Walk up to a shelf, press `E`, and buy a crate. Carry it home and press `F` on your plot to unbox it where you stand. Press `E` on a machine to pick it up, and `F` to put it down somewhere else. Picks, smelters, goats and drill rigs can be bought in any order, as many as you can afford. `Q` shows what you have.
 - **Dig down.** The lift on your plot is your own mine shaft. Dig it to the next cavern and ride down to mine ore that pays far more: Tunnels, Old Mine, Crypts ... all the way to Hell. Nobody can follow you below a cavern they have not dug to themselves.
 - **Lend a hand** at a neighbour's rock face and you both get paid.
 - **Earn while away**: a quarry with a smelter is paid at half speed for up to four hours of absence, and the first visit each day pays a bonus.

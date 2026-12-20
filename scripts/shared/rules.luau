@@ -9,7 +9,7 @@ shared.AWAY_HOURS = 4 -- the longest absence a quarry is paid for
 -- south row, so "out" always points away from the road.
 shared.ROCK_OUT = 5
 shared.DEPOT_X = -5
-shared.PAD_X = 5
+shared.PLOT = 9 -- a plot reaches this far from its centre, each way
 shared.LIFT_X = 8 -- each plot's own lift
 shared.LIFT_OUT = 3
 shared.SIGN_OUT = -7

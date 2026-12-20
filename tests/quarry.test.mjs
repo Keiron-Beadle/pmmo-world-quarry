@@ -8,6 +8,7 @@ import { run, toTable, fromTable, Table, pairs, ipairs, math } from './luau.mjs'
 
 const root = new URL('../', import.meta.url), read = p => readFileSync(new URL(p, root), 'utf8');
 const TODAY = Math.floor(1797000000 / 86400);
+const PLOTS = [...read('scripts/server/quarry.luau').matchAll(/\{x = (-?\d+), z = (-?\d+), out = -?1\}/g)].map(m => ({ x: +m[1], z: +m[2] }));
 const world = JSON.parse(read('world.json')), HZ = 60, ID = /^[A-Za-z0-9_-]{1,64}$/;
 const SHARED = ['scripts/shared/rules.luau'], CLIENT = [...SHARED, 'scripts/client/quarry.luau'];
 const tonumber = v => { const n = v === '' ? NaN : Number(v); return Number.isNaN(n) ? undefined : n; };
@@ -53,7 +54,7 @@ class Game {
     e.set('has', (_, n) => e.data.has(n)); e.set('despawn', () => this.entities.delete(id));
     this.entities.set(id, e); assert.ok(this.entities.size <= 128); return e;
   }
-  api(p) { return toTable({ id: p.id, name: p.name, read: (_, k) => p.store[k], teleport: (_, pos, yaw) => { p.at = fromTable(pos); return true; }, spawnItem: (_, kind, equip) => { assert.ok(kind in this.prefabs); p.tools = (p.tools ?? 0) + 1; }, save: (_, k, v) => { assert.ok(Number.isInteger(v) && Math.abs(v) < 2 ** 31, `${k}=${v}`); p.store[k] = v; p.writes++; } }); }
+  api(p) { return toTable({ id: p.id, name: p.name, x: p.x ?? 0, z: p.z ?? 0, read: (_, k) => p.store[k], teleport: (_, pos, yaw) => { p.at = fromTable(pos); return true; }, spawnItem: (_, kind, equip) => { assert.ok(kind in this.prefabs); p.tools = (p.tools ?? 0) + 1; }, save: (_, k, v) => { assert.ok(Number.isInteger(v) && Math.abs(v) < 2 ** 31, `${k}=${v}`); p.store[k] = v; p.writes++; } }); }
   join(name, store = {}, late = false, claim = true) { const p = { id: this.ids = (this.ids ?? 0) + 1, name, store, writes: 0, view: {}, client: new Client() }; this.players.push(p); this.hooks.fire('Join', this.api(p)); if (!late) this.hooks.fire('ProfileReady', this.api(p));
     // Most tests want a plot straight away: claim the first free one, as a player would at its sign.
     if (claim) { const free = [...this.entities.values()].find(e => e.data.get('Sign')?.free); if (free && !p.store.home) this.use(p, 'E', free.get('id')); }
@@ -83,7 +84,10 @@ class Game {
     return (this.tick - t) / HZ;
   }
   // Buy crate `i` at its shelf, carry it home and unbox it.
-  buy(p, i) { this.use(p, 'E', `shelf${i}`); this.send(p, 'buy', {}); this.use(p, 'E', `pad${p.view.plot}`); this.step(); }
+  // Press a key that needs no target, standing `dx, dz` from the middle of your plot.
+  press(p, key, dx = 0, dz = 0) { assert.ok(key in this.binds); const at = PLOTS[p.view.plot - 1]; p.x = at.x + dx; p.z = at.z + dz; this.hooks.fire('Input', this.api(p), key); this.step(); }
+  // Buy crate `i` at its shelf, carry it home and unbox it on clear ground.
+  buy(p, i) { this.use(p, 'E', `shelf${i}`); this.send(p, 'buy', {}); this.press(p, 'F', ...[[0, 0], [-5, -4], [4, 4], [-5, 5]][i - 1]); }
 }
 const S = o => ({ v: 2, day: TODAY, ...o }); // a save from this version
 
@@ -102,7 +106,6 @@ test('mine, sell, buy crates at the shop, carry them home and unbox them', () =>
   g.use(p, 'Mouse1', 'rock1'); g.step(); assert.equal(p.view.stock, '1'); assert.equal(p.view.coins, '0');
   g.use(p, 'Mouse1', 'depot1'); g.step(); assert.equal(p.view.stock, '1', 'a click does not sell');
   g.use(p, 'E', 'depot1'); g.step(); assert.equal(p.view.coins, '1');
-  g.use(p, 'E', 'pad1'); g.step(); assert.match(p.notice, /Buy a crate at the shop/);
   g.send(p, 'buy', {}); g.step(); assert.equal(p.view.crate, 0, 'no purchase without standing at a shelf');
   g.use(p, 'E', 'shelf1'); g.send(p, 'buy', {}); g.step(); assert.match(p.notice, /Pick head costs 20 coins/);
   g.grind(p, 20); g.step(); const had = +p.view.coins; /* the save lags the purse */ g.use(p, 'E', 'shelf1'); g.send(p, 'buy', {}); g.step();
@@ -110,13 +113,18 @@ test('mine, sell, buy crates at the shop, carry them home and unbox them', () =>
   p.client.view.set('player', toTable({ x: 0, y: 0.9, z: -8 }));
   assert.ok(p.client.frame().some(t => /^Carrying: Pick head/.test(t))); assert.equal(p.client.models[0].model, 'crate1');
   g.use(p, 'E', 'shelf2'); g.send(p, 'buy', {}); g.step(); assert.match(p.notice, /Carry home the crate you have/);
-  g.use(p, 'E', 'pad1'); g.step(); assert.match(p.notice, /Pick head unboxed: level 1/);
+  p.x = 0; p.z = -18; g.hooks.fire('Input', g.api(p), 'F'); g.step(); assert.match(p.notice, /Stand on your own plot/); assert.equal(p.view.crate, 1);
+  g.press(p, 'F'); assert.match(p.notice, /Pick head unboxed: level 1/);
   assert.deepEqual([p.store.pick, p.store.crate, p.view.l1, p.view.p1], [1, 0, 'Level 1', '40']);
   // Any order: a smelter, two goats, more picks.
   let total = 0; for (const i of [2, 1, 3, 1, 2, 3]) { total += g.grind(p, parseInt(p.view['p' + i]), 7200); g.buy(p, i); }
   assert.deepEqual([p.store.pick, p.store.smelt, p.store.goat], [3, 2, 2]);
   console.log(`six crates: ${Math.round(total)}s`); assert.ok(total > 5 && total < 600, `six crates took ${Math.round(total)}s of steady mining`);
-  assert.equal(g.entities.get('depot1').data.get('Model').id, 'smelter'); assert.equal(p.view.next, 'Dig to Tunnels');
+  assert.equal(g.entities.get('m1_2').data.get('Model').id, 'smelter'); assert.deepEqual(g.entities.get('m1_3').data.get('Position'), { x: -66, z: -66, yaw: 0 }, 'the pen stands where it was unboxed');
+  // Pick a machine up, and put it down somewhere clear.
+  g.use(p, 'E', 'm1_2'); g.step(); assert.equal(p.view.moving, 2); assert.ok(!g.entities.has('m1_2')); assert.ok(p.view.smelter, 'it still works while carried');
+  g.press(p, 'F', 4, 5); assert.match(p.notice, /Too close/); g.press(p, 'F', 6, -8); assert.match(p.notice, /Smelter kit moved/);
+  assert.deepEqual(g.entities.get('m1_2').data.get('Position'), { x: -64, z: -78, yaw: 0 }); assert.deepEqual([p.store.x2, p.store.z2, p.view.moving], [1060, 920, 0]); assert.equal(p.view.next, 'Dig to Tunnels');
   const before = p.store.coins; g.step(10 * HZ); const made = p.store.coins - before; assert.ok(made > 140 && made <= 160, `two goats at 16 a second made ${made} in ten seconds with no clicks`);
   // Digging deeper keeps everything and pays double from then on.
   const rate = p.view.rate; g.grind(p, 100); g.send(p, 'dig', {}); g.step(HZ);
@@ -138,7 +146,7 @@ test('plots are found and claimed, one each, and a returning player gets theirs 
   assert.equal(a.view.plot, undefined); assert.equal(a.view.coins, '0'); assert.ok(a.client.frame().some(t => /Find a free plot/.test(t)));
   assert.deepEqual(g.entities.get('sign5').data.get('Sign'), { title: 'Free plot', detail: 'Press E to claim it', plot: 5, free: true }); assert.ok(!g.entities.has('rock5'));
   g.use(a, 'E', 'sign5'); g.step(HZ); assert.equal(a.view.plot, 5); assert.equal(a.store.home, 5); 
-  assert.equal(g.entities.get('sign5').data.get('Sign').title, 'Ana'); for (const part of ['rock5', 'depot5', 'pad5', 'plift5']) assert.ok(g.entities.has(part), part);
+  assert.equal(g.entities.get('sign5').data.get('Sign').title, 'Ana'); for (const part of ['rock5', 'depot5', 'plift5']) assert.ok(g.entities.has(part), part);
   g.use(a, 'E', 'sign6'); g.step(); assert.match(a.notice, /already have a plot/); assert.ok(!g.entities.has('rock6'));
   const b = g.join('Bo', {}, false, false); g.step(2); g.use(b, 'E', 'sign5'); g.step(); assert.equal(b.view.plot, undefined);
   g.use(b, 'E', 'depot5'); g.step(); assert.match(b.notice, /Ana's quarry/);
@@ -172,7 +180,7 @@ test('the screen reacts to swings, sales and purchases, and draws the goats', ()
   const c = p.client; c.frame(); assert.deepEqual(c.sounds, []); assert.equal(c.models.length, 3, "Bo's three goats are visible to Ana");
   g.use(p, 'Mouse1', 'rock1'); g.step(); assert.ok(c.frame().includes('+6')); assert.deepEqual(c.sounds, ['pick']);
   g.buy(p, 3); assert.ok(c.frame().includes('Upgraded!')); assert.deepEqual(c.sounds, ['pick', 'buy']); assert.equal(c.models.length, 4);
-  c.view.set('target', toTable({ distance: 2, Pad: g.entities.get('pad1').data.get('Pad') })); assert.ok(c.frame().includes('Bring a crate from the shop in town'));
+  c.view.set('target', toTable({ distance: 2, Machine: g.entities.get('m1_3').data.get('Machine') })); assert.ok(c.frame().includes('[E]  Pick up the Goat in a box to move it'));
   c.view.set('target', toTable({ distance: 2, Crate: g.entities.get('shelf2').data.get('Crate') })); assert.ok(c.frame().includes('[E]  Buy Smelter kit for 352 coins'));
   c.hooks.fire('Input', 'E', true); assert.equal(c.menu, 'buy'); c.drawn = []; c.hooks.fire('DrawMenu', 'buy'); assert.ok(c.drawn.includes('Price:  352 coins') && c.drawn.includes('You have:  Level 2'));
   c.hooks.fire('Click', 'buy', 'buy'); assert.deepEqual(c.sent.pop(), ['buy', {}]); assert.equal(c.menu, null);

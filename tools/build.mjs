@@ -109,13 +109,13 @@ out('maps/quarry.json', {
 // Prices were tuned in a simulation so that reaching Hell takes about nine hours and ninety trips.
 const TRACKS = [
   ['pick', 'Pick head', 'More ore every swing', 20, 2, 'b9c2cc'],
-  ['smelt', 'Smelter kit', 'Sells your ore, and for more', 80, 2.1, 'ff8a2a'],
-  ['goat', 'Goat in a box', 'Hauls ore all day', 200, 2.15, 'f3ead2'],
-  ['drill', 'Drill rig', 'Mines on its own, fast', 8000, 2.25, 'ffd23e'],
+  ['smelt', 'Smelter kit', 'Sells your ore, and for more', 80, 2.1, 'ff8a2a', 'smelter'],
+  ['goat', 'Goat in a box', 'Hauls ore all day', 200, 2.15, 'f3ead2', 'pen'],
+  ['drill', 'Drill rig', 'Mines on its own, fast', 8000, 2.25, 'ffd23e', 'drill'],
 ];
 const data = `-- DATA BEGIN (written by tools/build.mjs; edit there)
 local TRACKS = {
-${TRACKS.map(([key, name, blurb, base, growth, color]) => `    {key = "${key}", name = "${name}", blurb = "${blurb}", base = ${base}, growth = ${growth}, color = "${color}"},`).join('\n')}
+${TRACKS.map(([key, name, blurb, base, growth, color, machine]) => `    {key = "${key}", name = "${name}", blurb = "${blurb}", base = ${base}, growth = ${growth}, color = "${color}"${machine ? `, machine = "${machine}"` : ''}},`).join('\n')}
 }
 local LAYERS = {
 ${LAYERS.map(l => `    {name = "${l.name}", ore = "${l.oreName}", color = "${l.ore}", x = ${l.x}, z = ${l.z}},`).join('\n')}
@@ -189,16 +189,12 @@ out('models/lift.json', [
 ]);
 // A smelter with a drill rig beside it, so a plot needs no separate drill entity.
 out('models/rig.json', [...JSON.parse(readFileSync(new URL('models/smelter.json', root), 'utf8')), ...JSON.parse(readFileSync(new URL('models/drill.json', root), 'utf8')).map(p => ({ ...p, position: [p.position[0] + 0.5, p.position[1], p.position[2] - 3] }))]);
-out('models/pad.json', [
-  part('cube', [0, 0.06, 0], [1.8, 0.12, 1.8], '3b4a3f'),
-  part('cube', [0, 0.14, 0], [1.4, 0.05, 1.4], '7df08a', { glow: true, ink: false }),
+// A goat pen: four posts, rails between them, and a trough.
+out('models/pen.json', [
+  ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]) => part('pole', [x, 0.5, z], [0.14, 1, 0.14], '4b3326')),
+  ...[[0, -1, 2, 0.08], [0, 1, 2, 0.08], [-1, 0, 0.08, 2], [1, 0, 0.08, 2]].map(([x, z, w, d]) => part('cube', [x, 0.7, z], [w, 0.1, d], '6b4a33')),
+  part('cube', [0, 0.2, 0], [1, 0.3, 0.5], '8a8f99'), part('cube', [0, 0.36, 0], [0.9, 0.04, 0.4], 'e6c36a'),
 ]);
-// A crate for each thing the shop sells, and the same crate on a shelf.
-TRACKS.forEach(([, , , , , color], i) => {
-  const box = y => [part('cube', [0, y + 0.35, 0], [0.8, 0.7, 0.8], 'a9794a'), part('cube', [0, y + 0.35, 0], [0.84, 0.2, 0.84], color), part('cube', [0, y + 0.72, 0], [0.3, 0.04, 0.3], color, { glow: true, ink: false })];
-  out(`models/crate${i + 1}.json`, box(0));
-  out(`models/shelf${i + 1}.json`, [part('cube', [0, 0.45, 0], [1.4, 0.1, 1], '6b4a33'), ...[[-0.6, -0.4], [0.6, -0.4], [-0.6, 0.4], [0.6, 0.4]].map(([x, z]) => part('pole', [x, 0.22, z], [0.1, 0.45, 0.1], '4b3326')), ...box(0.5)]);
-});
 out('models/sign.json', [
   part('pole', [0, 0.7, 0], [0.16, 1.4, 0.16], '4b3326'),
   part('cube', [0, 1.45, 0], [0.4, 0.08, 0.4], 'ffe14a', { glow: true, ink: false }),

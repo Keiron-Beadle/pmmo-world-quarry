@@ -29,10 +29,8 @@
     "models/node7.json",
     "models/node8.json",
     "models/node9.json",
-    "models/pad.json",
     "models/pickaxe.json",
     "models/pine.json",
-    "models/rig.json",
     "models/rock.json",
     "models/rock1.json",
     "models/rock2.json",
@@ -55,6 +53,7 @@
     "models/shelf2.json",
     "models/shelf3.json",
     "models/shelf4.json",
-    "models/cashier.json"
+    "models/cashier.json",
+    "models/pen.json"
   ]
 }

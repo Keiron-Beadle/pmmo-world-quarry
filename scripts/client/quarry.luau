@@ -5,9 +5,9 @@
 -- DATA BEGIN (written by tools/build.mjs; edit there)
 local TRACKS = {
     {key = "pick", name = "Pick head", blurb = "More ore every swing", base = 20, growth = 2, color = "b9c2cc"},
-    {key = "smelt", name = "Smelter kit", blurb = "Sells your ore, and for more", base = 80, growth = 2.1, color = "ff8a2a"},
-    {key = "goat", name = "Goat in a box", blurb = "Hauls ore all day", base = 200, growth = 2.15, color = "f3ead2"},
-    {key = "drill", name = "Drill rig", blurb = "Mines on its own, fast", base = 8000, growth = 2.25, color = "ffd23e"},
+    {key = "smelt", name = "Smelter kit", blurb = "Sells your ore, and for more", base = 80, growth = 2.1, color = "ff8a2a", machine = "smelter"},
+    {key = "goat", name = "Goat in a box", blurb = "Hauls ore all day", base = 200, growth = 2.15, color = "f3ead2", machine = "pen"},
+    {key = "drill", name = "Drill rig", blurb = "Mines on its own, fast", base = 8000, growth = 2.25, color = "ffd23e", machine = "drill"},
 }
 local LAYERS = {
     {name = "Tunnels", ore = "Copper", color = "c8793d", x = -125, z = -125},
@@ -68,7 +68,7 @@ local where = -1
 local rows = {"b1", "b2", "b3", "b4", "b5"}
 local said = 0 -- which of the cashier's answers is showing
 local talk = {
-    {id = "t1", ask = "How does the shop work?", one = "Press E at a shelf and buy a crate.", two = "Carry it home and unbox it on your green pad."},
+    {id = "t1", ask = "How does the shop work?", one = "Press E at a shelf and buy a crate.", two = "Carry it home and press F on your plot."},
     {id = "t2", ask = "What should I buy first?", one = "A pick head or two, then a smelter kit so", two = "your ore sells itself. Goats come after."},
     {id = "t3", ask = "How do I go deeper?", one = "Use the lift on your own plot. Each cavern", two = "down pays more, and nobody can follow you."},
 }
@@ -137,7 +137,7 @@ hook.Add("Update", "Quarry.react", function(dt)
         bought = game.bought
         cheer = 0
         audio.play("buy")
-        local pad = {x = home.x + shared.PAD_X, y = 1, z = home.z}
+        local pad = {x = home.x, y = 1, z = home.z}
         scene.light(pad, {color = "7df08a", size = 8, lifetime = 0.6, energy = 3})
         scene.particles(pad, {color = "7df08a", size = 0.16, lifetime = 1, amount = 40, speed = 5, gravity = 0})
     end
@@ -159,8 +159,10 @@ hook.Add("Render", "Quarry.goats", function(dt)
     local game = view.data
     if not game.plot then return end
     -- A crate from the shop rides on the player's head until it is unboxed.
-    if game.crate > 0 and view.player.x then
-        scene.model("carried", crates[game.crate], view.player.x, (view.player.y or 0) + 1.9, view.player.z, 0)
+    local carried = game.crate
+    if game.moving > 0 then carried = game.moving end
+    if carried > 0 and view.player.x then
+        scene.model("carried", crates[carried], view.player.x, (view.player.y or 0) + 1.9, view.player.z, 0)
     end
     local used = 0
     for k, _ in ipairs(plots) do
@@ -209,7 +211,10 @@ hook.Add("Draw", "Quarry.hud", function()
     draw.rect(30, 174, 272 * game.progress, 6, game.digReady and green or gold)
     if game.crate > 0 then
         draw.rect(cx - 190, 144, 380, 34, ink)
-        draw.text(cx - 172, 167, "Carrying: " .. tracks[game.crate].name .. ". Unbox it on your pad.", 15, gold)
+        draw.text(cx - 172, 167, "Carrying: " .. tracks[game.crate].name .. ". Press [F] on your plot.", 15, gold)
+    elseif game.moving > 0 then
+        draw.rect(cx - 190, 144, 380, 34, ink)
+        draw.text(cx - 172, 167, "Moving: " .. tracks[game.moving].name .. ". Press [F] to put it down.", 15, gold)
     end
 
     -- Who in this lobby has earned the most.
@@ -261,8 +266,13 @@ hook.Add("Draw", "Quarry.hud", function()
 
     local target = view.target
     if not target or target.distance > shared.REACH then return end
-    local part = target.Rock or target.Depot or target.Pad
-    if target.Cashier then
+    local part = target.Rock or target.Depot
+    if target.Machine then
+        if target.Machine.plot == game.plot then
+            draw.rect(cx - 190, h - 56, 380, 36, ink)
+            draw.text(cx - 172, h - 32, "[E]  Pick up the " .. target.Machine.name .. " to move it", 16, white)
+        end
+    elseif target.Cashier then
         draw.rect(cx - 190, h - 56, 380, 36, ink)
         draw.text(cx - 172, h - 32, "[E]  Talk to " .. target.Cashier.name, 16, white)
     elseif target.Crate then
@@ -288,9 +298,6 @@ hook.Add("Draw", "Quarry.hud", function()
             line = "[Click] or [E]  Swing your pick"
         elseif target.Depot then
             line = game.smelter and "The smelter sells your ore as you mine" or "[E]  Sell " .. game.stock .. " ore"
-        else
-            line = "Bring a crate from the shop in town"
-            if game.crate > 0 then line = "[E]  Unbox your " .. tracks[game.crate].name end
         end
     end
     draw.rect(cx - 190, h - 56, 380, 36, ink)
@@ -318,11 +325,6 @@ hook.Add("DrawWorld", "Quarry.signs", function(entity)
         draw.rect(0, 0, 320, 96, ink)
         draw.text(14, 44, entity.Sign.title, 30, gold)
         draw.text(14, 76, entity.Sign.detail, 18, white)
-    elseif entity.Pad and entity.distance < 14 then
-        draw.billboard(1.8, 2)
-        draw.rect(0, 0, 320, 96, ink)
-        draw.text(14, 40, entity.Pad.name, 26, green)
-        draw.text(14, 76, entity.Pad.cost, 22, white)
     elseif entity.Crate and entity.distance < 14 then
         draw.billboard(1.9, 2.2)
         draw.rect(0, 0, 320, 96, ink)
