@@ -64,7 +64,8 @@ out('maps/quarry.json', {
     patches: [
       { center: [0, 0], size: [140, 8], color: '6b6258', feather: 1 }, // the haul road
       { center: [0, 44], size: [14, 14], color: '4f4a45', feather: 1 }, // the lift yard
-      ...PLOTS.map(p => ({ center: [p.x, p.z + p.out * 2], size: [15, 19], color: 'b9ae9b', feather: 1.2 })),
+      // The game allows sixteen patches, so each row of plots shares one strip of gravel.
+      ...[-24, 24].map(z => ({ center: [0, z], size: [142, 19], color: 'b9ae9b', feather: 1.2 })),
       ...LAYERS.map(l => ({ center: [l.x, l.z], size: [CELL, CELL], color: l.floor, feather: 0.5 })),
     ],
   },

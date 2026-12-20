@@ -84,6 +84,7 @@ test('the package fits the limits', () => {
   assert.ok(world.files.length <= 128);
   for (const f of world.files) { assert.ok(statSync(new URL(f, root)).size > 0, f); if (f.endsWith('.wav')) assert.ok(statSync(new URL(f, root)).size <= 65536, f); }
   for (const f of world.files.filter(f => f.startsWith('models/'))) { const n = JSON.parse(read(f)).length; assert.ok(n >= 1 && n <= 128, `${f} has ${n} parts`); }
+  const map = JSON.parse(read('maps/quarry.json')); assert.ok(map.environment.patches.length <= 16 && map.objects.length <= 64 && map.portals.length <= 8);
   const c = new Client(); assert.ok(c.tokens <= 8192 - 512, `${c.tokens} tokens`);
   assert.ok(CLIENT.reduce((n, f) => n + Buffer.byteLength(read(f)), 0) <= 32768);
 });
