@@ -2,7 +2,7 @@
   "name": "Quarry Tycoon",
   "engine_version": 1,
   "entry_map": "quarry",
-  "max_players": 16,
+  "max_players": 12,
   "files": [
     "hud.json",
     "inventory.json",

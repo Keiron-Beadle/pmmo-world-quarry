@@ -6,12 +6,17 @@ const root = new URL('../', import.meta.url);
 const out = (path, value) => writeFileSync(new URL(path, root), JSON.stringify(value) + '\n');
 
 // ---- Layout ----------------------------------------------------------------
-// A 300 m square cut into sixteen 75 m cells. The middle four are the surface,
-// with sixteen plots. The outer twelve are roofed caverns, one for each layer
-// down, walled off from the surface and from each other: the lift is the only way in.
-export const LIMIT = 150, CELL = 75, FLOOR = -12, ROOF = -2.5;
-export const PLOTS = [-63, -45, -27, -9, 9, 27, 45, 63].flatMap(x => [-22, 22].map(z => ({ x, z, out: Math.sign(z) })));
-const ring = [[0, 0], [1, 0], [2, 0], [3, 0], [3, 1], [3, 2], [3, 3], [2, 3], [1, 3], [0, 3], [0, 2], [0, 1]]; // clockwise from the north-west
+// A 300 m square, the largest the game allows, and all of it is surface: a town
+// in the middle and twelve plots scattered around it. Twelve 50 m caverns, one
+// for each layer down, are dug under the outer band. Their roofs are level with
+// the ground, so people walk over them without knowing. Lifts are the only way in.
+export const LIMIT = 150, CELL = 50, FLOOR = -12, ROOF = 0;
+// x, z, and which way the plot faces: its rock is on the `out` side.
+export const PLOTS = [
+  [-70, -70, -1], [-25, -75, -1], [25, -72, -1], [70, -65, -1], [-78, -20, -1], [78, -15, -1],
+  [-40, -35, -1], [40, 30, 1], [-75, 30, 1], [75, 35, 1], [-45, 72, 1], [45, 70, 1],
+].map(([x, z, out]) => ({ x, z, out }));
+const ring = [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [5, 0], [5, 1], [5, 2], [5, 3], [5, 4], [5, 5], [4, 5]]; // along the north edge, then down the east
 const THEMES = [
   ['Tunnels', '6b4a33', 'c8793d', 'Copper', 'ffb070'],
   ['Old Mine', '57504a', 'b9c2cc', 'Tin', 'ffd9a0'],
@@ -27,53 +32,57 @@ const THEMES = [
   ['Hell', '3a0c0c', 'ff3020', 'Hellstone', 'ff4030'],
 ];
 export const LAYERS = THEMES.map(([name, floor, ore, oreName, light], i) => ({
-  name, floor, ore, oreName, light, x: (ring[i][0] - 1.5) * CELL, z: (ring[i][1] - 1.5) * CELL,
+  name, floor, ore, oreName, light, x: (ring[i][0] - 2.5) * CELL, z: (ring[i][1] - 2.5) * CELL,
 }));
-export const NODES = [[-18, -14], [16, -18], [2, 20]]; // ore nodes in each cavern, from its centre
+export const NODES = [[-12, -10], [11, -12], [2, 13]]; // ore nodes in each cavern, from its centre
 
+const dug = new Set(ring.map(([cx, cz]) => `${cx},${cz}`));
 export function height(x, z) {
   const r = Math.max(Math.abs(x), Math.abs(z));
-  if (r <= 70) return 0;                         // the surface
-  if (r <= 76) return 14;                        // the wall around it
-  const edge = v => Math.abs(v) % CELL < 3 || CELL - Math.abs(v) % CELL < 3;
-  return edge(x) || edge(z) ? 0 : FLOOR;         // cavern floors, with rock between them up to the roof
+  if (r <= 100) return 0;                        // nothing is dug under the middle
+  const cell = v => Math.min(5, Math.floor((v + LIMIT) / CELL)), edge = v => (v + LIMIT) % CELL < 3 || CELL - (v + LIMIT) % CELL < 3;
+  return dug.has(`${cell(x)},${cell(z)}`) && !edge(x) && !edge(z) ? FLOOR : 0; // cavern floors, solid rock elsewhere
 }
 
 const N = 61, at = i => -LIMIT + i * 2 * LIMIT / (N - 1);
-const half = CELL / 2;
+const half = CELL / 2, town = [-16, -14, 16, 14];
+const clear = [town, ...PLOTS.map(p => [p.x - 10, p.z - 11, p.x + 12, p.z + 11])];
 out('maps/quarry.json', {
   field_limit: LIMIT,
-  player_spawns: [-3, 3].flatMap(z => [-14, -10, -6, -2, 2, 6, 10, 14].map(x => [x, z])),
+  player_spawns: [-3, 0, 3].flatMap(z => [-6, -3, 3, 6].map(x => [x, z + 2])),
   portals: [
-    { url: 'https://github.com/Keiron-Beadle/pmmo-world-stairs', name: 'Infinite Stairs', x: -60, z: 55 },
-    { url: 'https://github.com/Keiron-Beadle/pmmo-world-lantern', name: 'Lantern Pass', x: 60, z: 55 },
+    { url: 'https://github.com/Keiron-Beadle/pmmo-world-stairs', name: 'Infinite Stairs', x: -11, z: 9 },
+    { url: 'https://github.com/Keiron-Beadle/pmmo-world-lantern', name: 'Lantern Pass', x: 11, z: 9 },
   ],
-  ground_color: '8a7f70', sky_color: '6fa6dc', horizon_color: 'f1dcc0',
+  ground_color: '7d9a5c', sky_color: '6fa6dc', horizon_color: 'f1dcc0',
   terrain: Array.from({ length: N }, (_, r) => Array.from({ length: N }, (_, c) => height(at(c), at(r)))),
-  // One flat roof over each cavern, so nobody sees in from above and it is dark inside.
-  terrain_meshes: LAYERS.map(l => ({
-    color: '2a2622',
-    vertices: [[l.x - half, ROOF, l.z - half], [l.x + half, ROOF, l.z - half], [l.x + half, ROOF, l.z + half], [l.x - half, ROOF, l.z + half]],
+  // Over each cavern, a roof to walk on that matches the grass, and a dark ceiling just under it.
+  terrain_meshes: LAYERS.flatMap(l => [[ROOF, '7d9a5c'], [ROOF - 0.6, '2a2622']].map(([y, color]) => ({
+    color,
+    vertices: [[l.x - half, y, l.z - half], [l.x + half, y, l.z - half], [l.x + half, y, l.z + half], [l.x - half, y, l.z + half]],
     triangles: [[0, 1, 2], [2, 3, 0]],
-  })),
+  }))),
   prefabs: Object.fromEntries(LAYERS.map((l, i) => [`lamp${i + 1}`, { model: 'blocks', visual: 'lamp', size: [0.4, 2.4, 0.4], player_radius: 0.5, light: { color: l.light, height: 2.6, range: 20, energy: 4 } }])),
-  objects: LAYERS.flatMap((l, i) => [[-20, -20], [20, -20], [-20, 20], [20, 20]].map(([dx, dz]) => ({ prefab: `lamp${i + 1}`, x: l.x + dx, z: l.z + dz, color: l.light }))),
+  objects: LAYERS.flatMap((l, i) => [[-13, -13], [13, -13], [-13, 13], [13, 13]].map(([dx, dz]) => ({ prefab: `lamp${i + 1}`, x: l.x + dx, z: l.z + dz, color: l.light }))),
   environment: {
-    variation: '776c5f', noise_scale: 9, margin: 60,
+    variation: '6a8a4e', noise_scale: 14, margin: 60,
     fog_color: 'e8d6bc', fog_density: 0.003, clouds: 0.3, sun_color: 'ffe9c4',
+    // The game allows sixteen patches: the town, and a floor for each cavern.
     patches: [
-      { center: [0, 0], size: [140, 8], color: '6b6258', feather: 1 }, // the haul road
-      { center: [0, 44], size: [14, 14], color: '4f4a45', feather: 1 }, // the lift yard
-      // The game allows sixteen patches, so each row of plots shares one strip of gravel.
-      ...[-24, 24].map(z => ({ center: [0, z], size: [142, 19], color: 'b9ae9b', feather: 1.2 })),
+      { center: [0, 0], size: [34, 30], color: 'b9ae9b', feather: 3 },
       ...LAYERS.map(l => ({ center: [l.x, l.z], size: [CELL, CELL], color: l.floor, feather: 0.5 })),
     ],
   },
   scenery: [
-    { visual: 'pine', origin: [0, 0, 0], spread: [68, 0, 68], count: 120, seed: 3, scale: [1.2, 2.6], yaw: [0, 6.283], shade: 0.35, exclude: [[-72, -36, 72, 36], [-10, 36, 10, 52]] },
-    { visual: 'rock', origin: [0, 0, 0], spread: [68, 0, 68], count: 60, seed: 11, scale: [0.4, 1.4], yaw: [0, 6.283], shade: 0.3, exclude: [[-72, -36, 72, 36], [-10, 36, 10, 52]] },
-    { visual: 'tuft', origin: [0, 0, 0], spread: [68, 0, 68], count: 500, seed: 13, scale: [0.5, 1.1], yaw: [0, 6.283], shade: 0.25, exclude: [[-72, -36, 72, 36]] },
-    ...LAYERS.map((l, i) => ({ visual: 'rock', origin: [l.x, 0, l.z], spread: [32, 0, 32], count: 40, seed: 31 + i, scale: [0.8, 3.5], yaw: [0, 6.283], shade: 0.4, exclude: [[l.x - 8, l.z - 8, l.x + 8, l.z + 8]] })),
+    { visual: 'pine', origin: [0, 0, 0], spread: [98, 0, 98], count: 260, seed: 3, scale: [1.2, 2.8], yaw: [0, 6.283], shade: 0.35, exclude: clear },
+    { visual: 'rock', origin: [0, 0, 0], spread: [98, 0, 98], count: 110, seed: 11, scale: [0.4, 1.8], yaw: [0, 6.283], shade: 0.3, exclude: clear },
+    { visual: 'tuft', origin: [0, 0, 0], spread: [98, 0, 98], count: 900, seed: 13, scale: [0.5, 1.1], yaw: [0, 6.283], shade: 0.25, exclude: [town] },
+    // Trees on the cavern roofs and across the rest of the outer band. Scenery heights are
+    // measured from the ground under them, which over a cavern is its floor.
+    ...LAYERS.map((l, i) => ({ visual: 'pine', origin: [l.x, -FLOOR, l.z], spread: [22, 0, 22], count: 16, seed: 61 + i, scale: [1.2, 2.8], yaw: [0, 6.283], shade: 0.35 })),
+    { visual: 'pine', origin: [-25, 0, 125], spread: [120, 0, 22], count: 90, seed: 91, scale: [1.2, 2.8], yaw: [0, 6.283], shade: 0.35 },
+    { visual: 'pine', origin: [-125, 0, 0], spread: [22, 0, 98], count: 70, seed: 93, scale: [1.2, 2.8], yaw: [0, 6.283], shade: 0.35 },
+    ...LAYERS.map((l, i) => ({ visual: 'rock', origin: [l.x, 0, l.z], spread: [20, 0, 20], count: 24, seed: 31 + i, scale: [0.8, 3], yaw: [0, 6.283], shade: 0.4, exclude: [[l.x - 6, l.z - 6, l.x + 6, l.z + 8]] })),
   ],
 });
 
@@ -100,6 +109,9 @@ local LAYERS = {
 ${LAYERS.map(l => `    {name = "${l.name}", ore = "${l.oreName}", color = "${l.ore}", x = ${l.x}, z = ${l.z}},`).join('\n')}
 }
 local NODES = {${NODES.map(([x, z]) => `{x = ${x}, z = ${z}}`).join(', ')}}
+local PLOTS = {
+${PLOTS.map(p => `    {x = ${p.x}, z = ${p.z}, out = ${p.out}},`).join('\n')}
+}
 -- DATA END`;
 for (const side of ['server', 'client']) {
   const url = new URL(`scripts/${side}/quarry.luau`, root), text = readFileSync(url, 'utf8');
