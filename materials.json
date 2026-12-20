@@ -1,1 +1,1 @@
-{"steel":{"metallic":0.9,"roughness":0.25}}
+{"steel":{"metallic":0.9,"roughness":0.25},"wood":{"metallic":0,"roughness":0.7,"pattern":"wood"},"stone":{"metallic":0,"roughness":0.86,"pattern":"stone"},"brick":{"metallic":0,"roughness":0.92,"pattern":"masonry"},"slate":{"metallic":0.06,"roughness":0.6,"pattern":"shingles"},"canvas":{"metallic":0,"roughness":0.9,"pattern":"canvas"}}

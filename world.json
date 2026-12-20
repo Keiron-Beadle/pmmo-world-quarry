@@ -54,6 +54,8 @@
     "models/shelf3.json",
     "models/shelf4.json",
     "models/cashier.json",
-    "models/pen.json"
+    "models/pen.json",
+    "models/blockage.json",
+    "models/shopfront.json"
   ]
 }

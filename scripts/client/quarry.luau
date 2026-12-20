@@ -39,6 +39,7 @@ local PLOTS = {
     {x = 45, z = 70, out = 1},
 }
 -- DATA END
+local k = 1 -- the screen is drawn as if 1280 wide, and scaled to fit
 local ink = "14102cc0"
 local gold = "ffe14a"
 local white = "ffffff"
@@ -70,7 +71,7 @@ local said = 0 -- which of the cashier's answers is showing
 local talk = {
     {id = "t1", ask = "How does the shop work?", one = "Press E at a shelf and buy a crate.", two = "Carry it home and press F on your plot."},
     {id = "t2", ask = "What should I buy first?", one = "A pick head or two, then a smelter kit so", two = "your ore sells itself. Goats come after."},
-    {id = "t3", ask = "How do I go deeper?", one = "Use the lift on your own plot. Each cavern", two = "down pays more, and nobody can follow you."},
+    {id = "t3", ask = "How do I go deeper?", one = "Dig out the blocked shaft by your lift. Every", two = "swing spends coins. Each cavern pays more."},
 }
 local three = {1, 2, 3}
 -- Names are spelled out because a client joins the number 6 to text as "6.0".
@@ -193,102 +194,108 @@ hook.Add("Render", "Quarry.goats", function(dt)
 end)
 
 hook.Add("Draw", "Quarry.hud", function()
+    k = view.width / 1280
     local game = view.data
     if not game.plot then return end
-    local w = view.width
-    local h = view.height
+    local w = view.width / k
+    local h = view.height / k
     local cx = w / 2
 
     -- Coins and income, then the next thing to buy and how close it is.
-    draw.rect(16, 92, 300, 96, ink)
-    draw.text(30, 126, game.coins, 30, gold)
-    draw.text(30, 146, "COINS", 11, "ffffff90")
-    draw.text(200, 118, game.rate, 16, green)
-    if not game.smelter then draw.text(200, 140, "Ore  " .. game.stock, 14, white) end
-    draw.text(30, 168, game.next, 14, white)
-    draw.text(240, 168, game.dig, 14, game.digReady and green or "ffffff90")
-    draw.rect(30, 174, 272, 6, "ffffff20")
-    draw.rect(30, 174, 272 * game.progress, 6, game.digReady and green or gold)
+    draw.rect(k * 16, k * 92, k * 300, k * 96, ink)
+    draw.text(k * 30, k * 126, game.coins, k * 30, gold)
+    draw.text(k * 30, k * 146, "COINS", k * 11, "ffffff90")
+    draw.text(k * 200, k * 118, game.rate, k * 16, green)
+    if not game.smelter then draw.text(k * 200, k * 140, "Ore  " .. game.stock, k * 14, white) end
+    draw.text(k * 30, k * 168, game.next, k * 14, white)
+    draw.text(k * 240, k * 168, game.dig, k * 14, game.digReady and green or "ffffff90")
+    draw.rect(k * 30, k * 174, k * 272, k * 6, "ffffff20")
+    draw.rect(k * 30, k * 174, k * (272 * game.progress), k * 6, game.digReady and green or gold)
     if game.crate > 0 then
-        draw.rect(cx - 190, 144, 380, 34, ink)
-        draw.text(cx - 172, 167, "Carrying: " .. tracks[game.crate].name .. ". Press [F] on your plot.", 15, gold)
+        draw.rect(k * (cx - 190), k * 144, k * 380, k * 34, ink)
+        draw.text(k * (cx - 172), k * 167, "Carrying: " .. tracks[game.crate].name .. ". Press [F] on your plot.", k * 15, gold)
     elseif game.moving > 0 then
-        draw.rect(cx - 190, 144, 380, 34, ink)
-        draw.text(cx - 172, 167, "Moving: " .. tracks[game.moving].name .. ". Press [F] to put it down.", 15, gold)
+        draw.rect(k * (cx - 190), k * 144, k * 380, k * 34, ink)
+        draw.text(k * (cx - 172), k * 167, "Moving: " .. tracks[game.moving].name .. ". Press [F] to put it down.", k * 15, gold)
     end
 
     -- Who in this lobby has earned the most.
-    draw.rect(16, 216, 300, 22, ink)
-    draw.text(30, 232, "TOP QUARRIES HERE", 11, "ffffff90")
+    draw.rect(k * 16, k * 216, k * 300, k * 22, ink)
+    draw.text(k * 30, k * 232, "TOP QUARRIES HERE", k * 11, "ffffff90")
     for i, key in ipairs(rows) do
         if game[key] then
-            draw.rect(16, 218 + i * 20, 300, 20, ink)
-            draw.text(30, 233 + i * 20, game[key], 14, i == 1 and gold or white)
+            draw.rect(k * 16, k * (218 + i * 20), k * 300, k * 20, ink)
+            draw.text(k * 30, k * (233 + i * 20), game[key], k * 14, i == 1 and gold or white)
         end
     end
     if float < 1 then
         draw.opacity(1 - float * float)
-        draw.text(cx + 40, h * 0.45 - float * 40, game.swing, 28, game.smelter and gold or white)
+        draw.text(k * (cx + 40), k * (h * 0.45 - float * 40), game.swing, k * 28, game.smelter and gold or white)
         draw.opacity(1)
     end
     if cheer < 1 then
         draw.opacity(1 - cheer * cheer)
-        draw.text(cx - 70, h * 0.3, "Upgraded!", 34, green)
+        draw.text(k * (cx - 70), k * (h * 0.3), "Upgraded!", k * 34, green)
         draw.opacity(1)
     end
     if game.away then
-        draw.rect(cx - 190, h * 0.2 - 26, 380, 38, ink)
-        draw.text(cx - 172, h * 0.2, game.away, 18, gold)
+        draw.rect(k * (cx - 190), k * (h * 0.2 - 26), k * 380, k * 38, ink)
+        draw.text(k * (cx - 172), k * (h * 0.2), game.away, k * 18, gold)
     end
     if game.daily then
-        draw.rect(cx - 190, h * 0.2 + 18, 380, 38, ink)
-        draw.text(cx - 172, h * 0.2 + 44, game.daily, 18, green)
+        draw.rect(k * (cx - 190), k * (h * 0.2 + 18), k * 380, k * 38, ink)
+        draw.text(k * (cx - 172), k * (h * 0.2 + 44), game.daily, k * 18, green)
     end
     local place = "Surface"
     if game.where > 0 then place = layers[game.where].name end
-    draw.text(30, 204, place .. "      [Q]  Ledger", 13, "ffffffb0")
+    draw.text(k * 30, k * 204, place .. "      [Q]  Ledger", k * 13, "ffffffb0")
     -- A chain of swings fills the bar; it empties if you stop.
     if game.combo > 1 then
-        draw.rect(cx - 102, h * 0.62, 204, 14, ink)
-        draw.rect(cx - 100, h * 0.62 + 2, 200 * game.combo / shared.COMBO_MAX, 10, game.combo == shared.COMBO_MAX and gold or green)
-        draw.text(cx + 110, h * 0.62 + 12, game.chain, 14, white)
+        draw.rect(k * (cx - 102), k * (h * 0.62), k * 204, k * 14, ink)
+        draw.rect(k * (cx - 100), k * (h * 0.62 + 2), k * (200 * game.combo / shared.COMBO_MAX), k * 10, game.combo == shared.COMBO_MAX and gold or green)
+        draw.text(k * (cx + 110), k * (h * 0.62 + 12), game.chain, k * 14, white)
     end
     if game.seam > 0 then
-        draw.rect(cx - 150, 92, 300, 44, "7a5a00d0")
-        draw.text(cx - 132, 118, "RICH SEAM!  Swings pay 5x", 18, gold)
-        draw.rect(cx - 150, 132, 300 * game.seam / shared.SEAM_SECONDS, 4, gold)
+        draw.rect(k * (cx - 150), k * 92, k * 300, k * 44, "7a5a00d0")
+        draw.text(k * (cx - 132), k * 118, "RICH SEAM!  Swings pay 5x", k * 18, gold)
+        draw.rect(k * (cx - 150), k * 132, k * (300 * game.seam / shared.SEAM_SECONDS), k * 4, gold)
     end
     if thanks < 1 then
         draw.opacity(1 - thanks * thanks)
-        draw.text(cx - 110, h * 0.36, "A neighbour lent a hand!", 20, green)
+        draw.text(k * (cx - 110), k * (h * 0.36), "A neighbour lent a hand!", k * 20, green)
         draw.opacity(1)
     end
 
     local target = view.target
     if not target or target.distance > shared.REACH then return end
     local part = target.Rock or target.Depot
-    if target.Machine then
+    if target.Block then
+        if target.Block.plot == game.plot then
+            draw.rect(k * (cx - 190), k * (h - 56), k * 380, k * 36, ink)
+            draw.text(k * (cx - 172), k * (h - 32), "[Click] or [E]  Dig: every swing spends coins", k * 16, white)
+        end
+    elseif target.Machine then
         if target.Machine.plot == game.plot then
-            draw.rect(cx - 190, h - 56, 380, 36, ink)
-            draw.text(cx - 172, h - 32, "[E]  Pick up the " .. target.Machine.name .. " to move it", 16, white)
+            draw.rect(k * (cx - 190), k * (h - 56), k * 380, k * 36, ink)
+            draw.text(k * (cx - 172), k * (h - 32), "[E]  Pick up the " .. target.Machine.name .. " to move it", k * 16, white)
         end
     elseif target.Cashier then
-        draw.rect(cx - 190, h - 56, 380, 36, ink)
-        draw.text(cx - 172, h - 32, "[E]  Talk to " .. target.Cashier.name, 16, white)
+        draw.rect(k * (cx - 190), k * (h - 56), k * 380, k * 36, ink)
+        draw.text(k * (cx - 172), k * (h - 32), "[E]  Talk to " .. target.Cashier.name, k * 16, white)
     elseif target.Crate then
-        draw.rect(cx - 190, h - 56, 380, 36, ink)
-        draw.text(cx - 172, h - 32, "[E]  Buy " .. target.Crate.name .. " for " .. game[prices[target.Crate.track]] .. " coins", 16, white)
+        draw.rect(k * (cx - 190), k * (h - 56), k * 380, k * 36, ink)
+        draw.text(k * (cx - 172), k * (h - 32), "[E]  Buy " .. target.Crate.name .. " for " .. game[prices[target.Crate.track]] .. " coins", k * 16, white)
     elseif target.Node then
-        draw.rect(cx - 190, h - 56, 380, 36, ink)
-        draw.text(cx - 172, h - 32, "[Click] or [E]  Mine " .. target.Node.ore, 16, white)
+        draw.rect(k * (cx - 190), k * (h - 56), k * 380, k * 36, ink)
+        draw.text(k * (cx - 172), k * (h - 32), "[Click] or [E]  Mine " .. target.Node.ore, k * 16, white)
     elseif target.Lift then
         local line = "[E]  Ride up to your plot"
         if target.Lift.layer == 0 then
             line = "[E]  Open your mine shaft"
             if target.Lift.plot ~= game.plot then line = "This shaft belongs to someone else" end
         end
-        draw.rect(cx - 190, h - 56, 380, 36, ink)
-        draw.text(cx - 172, h - 32, line, 16, white)
+        draw.rect(k * (cx - 190), k * (h - 56), k * 380, k * 36, ink)
+        draw.text(k * (cx - 172), k * (h - 32), line, k * 16, white)
     end
     if not part then return end
     local line = "This quarry belongs to someone else"
@@ -300,21 +307,22 @@ hook.Add("Draw", "Quarry.hud", function()
             line = game.smelter and "The smelter sells your ore as you mine" or "[E]  Sell " .. game.stock .. " ore"
         end
     end
-    draw.rect(cx - 190, h - 56, 380, 36, ink)
-    draw.text(cx - 172, h - 32, line, 16, white)
+    draw.rect(k * (cx - 190), k * (h - 56), k * 380, k * 36, ink)
+    draw.text(k * (cx - 172), k * (h - 32), line, k * 16, white)
 end)
 
 -- Before a plot is claimed: say what to do, and prompt at a free sign.
 hook.Add("Draw", "Quarry.claim", function()
+    k = view.width / 1280
     local game = view.data
     if game.plot or not game.coins then return end
-    local cx = view.width / 2
-    draw.rect(cx - 230, 96, 460, 40, ink)
-    draw.text(cx - 212, 122, "Find a free plot and press [E] on its sign to claim it", 17, gold)
+    local cx = view.width / k / 2
+    draw.rect(k * (cx - 230), k * 96, k * 460, k * 40, ink)
+    draw.text(k * (cx - 212), k * 122, "Find a free plot and press [E] on its sign to claim it", k * 17, gold)
     local target = view.target
     if target and target.Sign and target.Sign.free and target.distance <= shared.REACH then
-        draw.rect(cx - 190, view.height - 56, 380, 36, ink)
-        draw.text(cx - 172, view.height - 32, "[E]  Claim this plot", 16, white)
+        draw.rect(k * (cx - 190), k * (view.height / k - 56), k * 380, k * 36, ink)
+        draw.text(k * (cx - 172), k * (view.height / k - 32), "[E]  Claim this plot", k * 16, white)
     end
 end)
 
@@ -325,6 +333,13 @@ hook.Add("DrawWorld", "Quarry.signs", function(entity)
         draw.rect(0, 0, 320, 96, ink)
         draw.text(14, 44, entity.Sign.title, 30, gold)
         draw.text(14, 76, entity.Sign.detail, 18, white)
+    elseif entity.Block and entity.distance < 20 then
+        draw.billboard(2.4, 2.9)
+        draw.rect(0, 0, 320, 96, ink)
+        draw.text(14, 36, "Blocked: " .. entity.Block.name, 24, gold)
+        draw.text(14, 62, entity.Block.left .. " coins of digging left", 16, white)
+        draw.rect(14, 74, 292, 10, "ffffff20")
+        draw.rect(14, 74, 292 * entity.Block.progress, 10, green)
     elseif entity.Crate and entity.distance < 14 then
         draw.billboard(1.9, 2.2)
         draw.rect(0, 0, 320, 96, ink)
@@ -357,68 +372,69 @@ hook.Add("Input", "Quarry.menus", function(key, pressed)
 end)
 
 hook.Add("DrawMenu", "Quarry.ledger", function(menu)
+    k = view.width / 1280
     local game = view.data
-    local x = view.width / 2 - 200
-    local y = view.height / 2 - 250
+    local x = view.width / k / 2 - 200
+    local y = view.height / k / 2 - 250
     -- The lift: every cavern, with the ones not yet reached greyed out.
     if menu == "lift" then
-        draw.rect(x, y, 400, 500, "14102cf0")
-        draw.text(x + 20, y + 36, "Your mine shaft", 24, gold)
+        draw.rect(k * x, k * y, k * 400, k * 500, "14102cf0")
+        draw.text(k * (x + 20), k * (y + 36), "Your mine shaft", k * 24, gold)
         for i, layer in ipairs(layers) do
             local open = i <= game.depth
             if i == game.depth + 1 then -- the next one down can be dug
-                draw.button("dig", x + 20, y + 22 + i * 32, 240, 28, "Dig to " .. layer.name .. "   " .. game.dig, game.digReady and "6b5a14" or "26222e", game.digReady and "ffe14a" or "ffffff80", game.digReady)
+                draw.button("blocked", k * (x + 20), k * (y + 22 + i * 32), k * 240, k * 28, layer.name .. ": blocked, dig it out", "26222e", "ffe14a", false)
             else
-                draw.button(buttons[i], x + 20, y + 22 + i * 32, 240, 28, layer.name, open and "304b3a" or "26222e", open and "fff3d7" or "ffffff50", open)
+                draw.button(buttons[i], k * (x + 20), k * (y + 22 + i * 32), k * 240, k * 28, layer.name, open and "304b3a" or "26222e", open and "fff3d7" or "ffffff50", open)
             end
-            draw.text(x + 272, y + 42 + i * 32, layer.ore, 13, layer.color)
+            draw.text(k * (x + 272), k * (y + 42 + i * 32), layer.ore, k * 13, layer.color)
         end
-        draw.button("close", x + 110, y + 450, 180, 36, "Stay here", "304b3a", "fff3d7", true)
+        draw.button("close", k * (x + 110), k * (y + 450), k * 180, k * 36, "Stay here", "304b3a", "fff3d7", true)
         return
     end
     -- The cashier: three questions, and her answer to the last one asked.
     if menu == "talk" then
-        draw.rect(x, y + 80, 400, 330, "14102cf0")
-        draw.text(x + 20, y + 116, "Greta  /  Cashier", 22, gold)
-        draw.text(x + 20, y + 144, "Welcome to Quarry Supplies. Crates are on", 14, white)
-        draw.text(x + 20, y + 162, "the shelves at the back.", 14, white)
+        draw.rect(k * x, k * (y + 80), k * 400, k * 330, "14102cf0")
+        draw.text(k * (x + 20), k * (y + 116), "Greta  /  Cashier", k * 22, gold)
+        draw.text(k * (x + 20), k * (y + 144), "Welcome to Quarry Supplies. Crates are on", k * 14, white)
+        draw.text(k * (x + 20), k * (y + 162), "the shelves at the back.", k * 14, white)
         for i, line in ipairs(talk) do
-            draw.button(line.id, x + 20, y + 142 + i * 38, 360, 32, line.ask, "304b3a", "fff3d7", true)
+            draw.button(line.id, k * (x + 20), k * (y + 142 + i * 38), k * 360, k * 32, line.ask, "304b3a", "fff3d7", true)
             if i == said then
-                draw.text(x + 20, y + 320, line.one, 14, gold)
-                draw.text(x + 20, y + 338, line.two, 14, gold)
+                draw.text(k * (x + 20), k * (y + 320), line.one, k * 14, gold)
+                draw.text(k * (x + 20), k * (y + 338), line.two, k * 14, gold)
             end
         end
-        draw.button("close", x + 110, y + 358, 180, 36, "Goodbye", "304b3a", "fff3d7", true)
+        draw.button("close", k * (x + 110), k * (y + 358), k * 180, k * 36, "Goodbye", "304b3a", "fff3d7", true)
         return
     end
     -- The shop's popup: what the crate is, what it costs, and a choice.
     if menu == "buy" then
         local track = tracks[picked]
-        draw.rect(x, y + 120, 400, 220, "14102cf0")
-        draw.rect(x + 20, y + 140, 56, 56, track.color)
-        draw.text(x + 92, y + 164, track.name, 24, gold)
-        draw.text(x + 92, y + 188, track.blurb, 14, white)
-        draw.text(x + 20, y + 232, "You have:  " .. game[levels[picked]], 15, "ffffffb0")
-        draw.text(x + 20, y + 258, "Price:  " .. game[prices[picked]] .. " coins", 18, green)
-        draw.button("buy", x + 20, y + 284, 172, 40, "Buy", "6b5a14", "ffe14a", true)
-        draw.button("close", x + 208, y + 284, 172, 40, "Cancel", "304b3a", "fff3d7", true)
+        draw.rect(k * x, k * (y + 120), k * 400, k * 220, "14102cf0")
+        draw.rect(k * (x + 20), k * (y + 140), k * 56, k * 56, track.color)
+        draw.text(k * (x + 92), k * (y + 164), track.name, k * 24, gold)
+        draw.text(k * (x + 92), k * (y + 188), track.blurb, k * 14, white)
+        draw.text(k * (x + 20), k * (y + 232), "You have:  " .. game[levels[picked]], k * 15, "ffffffb0")
+        draw.text(k * (x + 20), k * (y + 258), "Price:  " .. game[prices[picked]] .. " coins", k * 18, green)
+        draw.button("buy", k * (x + 20), k * (y + 284), k * 172, k * 40, "Buy", "6b5a14", "ffe14a", true)
+        draw.button("close", k * (x + 208), k * (y + 284), k * 172, k * 40, "Cancel", "304b3a", "fff3d7", true)
         return
     end
-    draw.rect(x, y, 400, 500, "14102cf0")
-    draw.text(x + 20, y + 36, "Quarry ledger", 24, gold)
+    draw.rect(k * x, k * y, k * 400, k * 500, "14102cf0")
+    draw.text(k * (x + 20), k * (y + 36), "Quarry ledger", k * 24, gold)
     for i, track in ipairs(tracks) do
-        draw.rect(x + 20, y + 54 + i * 60, 8, 44, track.color)
-        draw.text(x + 40, y + 74 + i * 60, track.name, 18, white)
-        draw.text(x + 40, y + 94 + i * 60, track.blurb, 13, "ffffffb0")
-        draw.text(x + 270, y + 74 + i * 60, game[levels[i]], 15, green)
-        draw.text(x + 270, y + 94 + i * 60, "next " .. game[prices[i]], 13, gold)
+        draw.rect(k * (x + 20), k * (y + 54 + i * 60), k * 8, k * 44, track.color)
+        draw.text(k * (x + 40), k * (y + 74 + i * 60), track.name, k * 18, white)
+        draw.text(k * (x + 40), k * (y + 94 + i * 60), track.blurb, k * 13, "ffffffb0")
+        draw.text(k * (x + 270), k * (y + 74 + i * 60), game[levels[i]], k * 15, green)
+        draw.text(k * (x + 270), k * (y + 94 + i * 60), "next " .. game[prices[i]], k * 13, gold)
     end
-    draw.text(x + 20, y + 370, "Buy crates at the shop in town and carry", 13, "ffffffb0")
-    draw.text(x + 20, y + 388, "them home, one at a time.", 13, "ffffffb0")
-    draw.text(x + 20, y + 400, "Dig your shaft deeper from the lift on your", 13, "ffffffb0")
-    draw.text(x + 20, y + 418, "plot: every cavern down pays more.", 13, "ffffffb0")
-    draw.button("close", x + 110, y + 440, 180, 40, "Close", "304b3a", "fff3d7", true)
+    draw.text(k * (x + 20), k * (y + 370), "Buy crates at the shop in town and carry", k * 13, "ffffffb0")
+    draw.text(k * (x + 20), k * (y + 388), "them home, one at a time.", k * 13, "ffffffb0")
+    draw.text(k * (x + 20), k * (y + 400), "Dig your shaft deeper from the lift on your", k * 13, "ffffffb0")
+    draw.text(k * (x + 20), k * (y + 418), "plot: every cavern down pays more.", k * 13, "ffffffb0")
+    draw.button("close", k * (x + 110), k * (y + 440), k * 180, k * 40, "Close", "304b3a", "fff3d7", true)
 end)
 
 hook.Add("Click", "Quarry.ledger", function(menu, button)
@@ -431,7 +447,6 @@ hook.Add("Click", "Quarry.ledger", function(menu, button)
     for i, id in ipairs(buttons) do
         if button == id then net.send("ride", {layer = i}) end
     end
-    if button == "dig" then net.send("dig", {}) end
-    if button == "buy" then net.send("buy", {}) end
+    if button == "buy" then net.send("buy", {track = picked}) end
     ui.close()
 end)

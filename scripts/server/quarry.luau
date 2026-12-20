@@ -60,7 +60,7 @@ local PLOTS = {
 -- DATA END
 local tracks = TRACKS
 local DIG = 50000 -- digging to cavern n costs this times n to the fourth
-local FIRST_DIG = 100 -- ponytail: cheap so the caverns can be looked at; drop this line's use once they are known to work
+local DIG_SWINGS = 40 -- swings to dig out the first blockage; each one after takes this many more
 
 local now = 0
 local profiles = {} -- player ID -> saved progress and what it adds up to
@@ -79,7 +79,7 @@ end
 local function digCost(profile)
     if profile.depth >= #LAYERS then return nil end
     local n = profile.depth + 1
-    return profile.depth == 0 and FIRST_DIG or math.min(rules.cap, DIG * n * n * n * n)
+    return math.min(rules.cap, DIG * n * n * n * n)
 end
 
 -- Work out what a quarry has from the crates unboxed on it.
@@ -97,6 +97,13 @@ local function earn(profile, coins)
     coins = math.floor(coins)
     profile.coins = math.min(rules.cap, profile.coins + coins)
     profile.total = math.min(rules.cap, profile.total + coins)
+end
+
+local function short(n)
+    n = math.floor(n)
+    if n >= 1000000 then return math.floor(n / 100000) / 10 .. "M" end
+    if n >= 10000 then return math.floor(n / 100) / 10 .. "k" end
+    return "" .. n
 end
 
 -- ---- Plots ------------------------------------------------------------------
@@ -142,13 +149,19 @@ local function build(plot)
     end
     if not profile then
         sign:set("Sign", {title = "Free plot", detail = "Press E to claim it", plot = plot, free = true})
-        for _, part in ipairs({"rock", "depot", "plift"}) do remove(part .. plot) end
+        for _, part in ipairs({"rock", "depot", "plift", "block"}) do remove(part .. plot) end
         return
     end
     place("plift" .. plot, "lift", x + shared.LIFT_X, z + shared.LIFT_OUT * out, 3, 3.6):set("Lift", {layer = 0, plot = plot})
     sign:set("Sign", {plot = plot, title = profile.name, detail = profile.depth > 0 and "Reached " .. LAYERS[math.min(profile.depth, #LAYERS)].name or "Surface quarry"})
     place("rock" .. plot, "rock" .. profile.tier, x, z + shared.ROCK_OUT * out, 3.4, 2.6):set("Rock", {plot = plot})
     place("depot" .. plot, "depot", x + shared.DEPOT_X, z, 2.4, 2):set("Depot", {plot = plot})
+    local cost = digCost(profile)
+    if cost then
+        place("block" .. plot, "blockage", x + shared.BLOCK_X, z + shared.BLOCK_OUT * out, 2.8, 2.2):set("Block", {plot = plot, name = LAYERS[profile.depth + 1].name, left = short(cost - profile.dug), progress = profile.dug / cost})
+    else
+        remove("block" .. plot)
+    end
 end
 
 hook.Add("Start", "Quarry.setup", function()
@@ -175,7 +188,7 @@ hook.Add("Start", "Quarry.setup", function()
 end)
 
 -- ---- Saving -----------------------------------------------------------------
-local KEYS = {"coins", "stock", "total", "seen", "depth", "day", "streak", "home", "pick", "smelt", "goat", "drill", "crate", "v", "x2", "z2", "x3", "z3", "x4", "z4"}
+local KEYS = {"coins", "stock", "total", "seen", "depth", "day", "streak", "home", "pick", "smelt", "goat", "drill", "crate", "v", "dug", "x2", "z2", "x3", "z3", "x4", "z4"}
 local VERSION = 2 -- progress saved before the shop existed is wiped
 
 local function save(player)
@@ -203,7 +216,7 @@ local function arrive(player, ready)
         profile.saved[key] = profile[key]
     end
     if profile.v ~= VERSION then
-        for _, key in ipairs({"coins", "stock", "total", "depth", "pick", "smelt", "goat", "drill", "crate"}) do profile[key] = 0 end
+        for _, key in ipairs({"coins", "stock", "total", "depth", "pick", "smelt", "goat", "drill", "crate", "dug"}) do profile[key] = 0 end
         profile.v = VERSION
     end
     tally(profile)
@@ -337,22 +350,30 @@ local function ride(player, layer)
 end
 net.receive("ride", function(player, data) ride(player, math.floor(tonumber(data.layer) or -1)) end)
 
--- Dig the shaft one cavern deeper. Nothing is lost, and everything pays more.
-net.receive("dig", function(player)
-    local profile = profiles[player.id]
-    local cost = profile and profile.plot and digCost(profile)
-    if not cost then return end
-    if profile.coins < cost then
-        outbox[player.id] = "Digging to " .. LAYERS[profile.depth + 1].name .. " costs " .. cost .. " coins."
+-- The way down is blocked. Each swing at the blockage spends coins on digging
+-- it out, so going deeper takes both money and time. What is spent is kept.
+local function dig(player, profile)
+    local cost = digCost(profile)
+    if not cost or not allowed(profile) then return end
+    local left = cost - profile.dug
+    local swing = math.min(left, math.ceil(cost / (DIG_SWINGS * (profile.depth + 1))))
+    if profile.coins < 1 then
+        outbox[player.id] = "Digging costs coins: " .. left .. " more to reach " .. LAYERS[profile.depth + 1].name .. "."
         return
     end
-    profile.coins = profile.coins - cost
-    profile.depth = profile.depth + 1
-    tally(profile)
-    save(player)
+    swing = math.min(swing, math.floor(profile.coins))
+    profile.coins = profile.coins - swing
+    profile.dug = profile.dug + swing
+    profile.mined = profile.mined + 1
+    profile.hit = -swing
+    if profile.dug >= cost then
+        profile.dug = 0
+        profile.depth = profile.depth + 1
+        tally(profile)
+        outbox[player.id] = "The shaft reaches " .. LAYERS[profile.depth].name .. "! Ride the lift down."
+    end
     build(profile.plot)
-    outbox[player.id] = "The shaft reaches " .. LAYERS[profile.depth].name .. "!"
-end)
+end
 
 local function sell(player, profile)
     if profile.smelter then
@@ -368,10 +389,13 @@ end
 
 -- Buying is confirmed from a popup on the client, so it only counts for the
 -- shelf the server saw this player press E at, and only for a little while.
-net.receive("buy", function(player)
+-- Buying is confirmed from a popup on the client, which says which shelf it
+-- was opened at. The server checks the player is standing in the shop.
+net.receive("buy", function(player, data)
     local profile = profiles[player.id]
-    local i = profile and profile.shelf
-    if not i or now - profile.shelfAt > 30 * HZ then return end
+    local i = math.floor(tonumber(data.track) or 0)
+    if not profile or not tracks[i] then return end
+    if player.x and (math.abs(player.x) > 10 or player.z > -11 or player.z < -25) then return end
     local cost = price(profile, i)
     if not profile.plot then
         outbox[player.id] = "Claim a plot first: you need somewhere to put it."
@@ -404,6 +428,7 @@ local function setDown(player, profile)
         local taken = {
             {x = 0, z = shared.ROCK_OUT * at.out}, {x = shared.DEPOT_X, z = 0},
             {x = shared.LIFT_X, z = shared.LIFT_OUT * at.out}, {x = 0, z = shared.SIGN_OUT * at.out},
+            {x = shared.BLOCK_X, z = shared.BLOCK_OUT * at.out},
         }
         for k, other in ipairs(tracks) do
             if other.machine and k ~= i and profile[other.key] > 0 then taken[#taken + 1] = spot(profile, k) end
@@ -454,7 +479,10 @@ hook.Add("Input", "Quarry.use", function(player, key, entity)
         end
         return
     end
-    if entity:has("Node") then
+    if entity:has("Block") then
+        if entity:get("Block").plot == profile.plot then dig(player, profile) end
+        return
+    elseif entity:has("Node") then
         strike(profile, entity)
         return
     elseif entity:has("Lift") then
@@ -462,11 +490,7 @@ hook.Add("Input", "Quarry.use", function(player, key, entity)
         if key == "E" and entity:get("Lift").layer > 0 then ride(player, 0) end
         return
     end
-    local crate = entity:get("Crate")
-    if crate then
-        if key == "E" then profile.shelf, profile.shelfAt = crate.track, now end
-        return
-    end
+    if entity:has("Crate") then return end -- the client opens the shop's popup
     local sign = entity:get("Sign")
     if sign then
         if key == "E" and sign.free then claim(player, profile, sign.plot) end
@@ -505,6 +529,9 @@ ecs.on("PrimaryPressed", {"Pick", "ToolInput"}, function(tool)
         if owner and dx * dx + dz * dz <= 16 then
             if owner == profile then mine(profile) else help(profile, owner) end
         end
+        -- The pickaxe digs at your own blocked shaft too.
+        dx, dz = holder.x - at.x - shared.BLOCK_X, holder.z - at.z - shared.BLOCK_OUT * at.out
+        if owner == profile and dx * dx + dz * dz <= 12 then dig(holder, profile) end
     end
     local layer = LAYERS[profile.where or 0]
     if not layer then return end
@@ -515,12 +542,6 @@ ecs.on("PrimaryPressed", {"Pick", "ToolInput"}, function(tool)
     end
 end)
 
-local function short(n)
-    n = math.floor(n)
-    if n >= 1000000 then return math.floor(n / 100000) / 10 .. "M" end
-    if n >= 10000 then return math.floor(n / 100) / 10 .. "k" end
-    return "" .. n
-end
 
 -- Clients print numbers with a decimal point, so everything shown is sent as text.
 local function viewOf(profile)
@@ -528,14 +549,14 @@ local function viewOf(profile)
     local data = {
         plot = profile.plot, crate = profile.crate, moving = profile.moving or 0,
         coins = short(profile.coins), stock = "" .. profile.stock, smelter = profile.smelter,
-        rate = "+" .. short(profile.rate) .. " /s", swing = "+" .. short(profile.hit or 0),
+        rate = "+" .. short(profile.rate) .. " /s", swing = (profile.hit or 0) < 0 and "-" .. short(-profile.hit) or "+" .. short(profile.hit or 0),
         depth = profile.depth, where = profile.where or 0, chain = "x" .. profile.combo, helped = profile.helped or 0,
         combo = now - profile.last <= rules.combo_gap * HZ and profile.combo or 0,
         seam = math.max(0, ((profile.seamUntil or 0) - now) / HZ),
         daily = now < (profile.awayUntil or 0) and profile.daily or nil,
         next = dig and "Dig to " .. LAYERS[profile.depth + 1].name or "The bottom of the world",
-        progress = dig and math.min(1, profile.coins / dig) or 1,
-        dig = dig and short(dig) or "", digReady = dig ~= nil and profile.coins >= dig,
+        progress = dig and profile.dug / dig or 1,
+        dig = dig and short(dig - profile.dug) or "", digReady = dig ~= nil and profile.coins >= dig - profile.dug,
         mined = profile.mined, bought = profile.bought, sold = profile.sold or 0,
         away = now < (profile.awayUntil or 0) and profile.away or nil,
     }

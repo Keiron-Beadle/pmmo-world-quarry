@@ -1,1 +1,1 @@
-[{"shape":"pole","position":[0,0.7,0],"size":[0.16,1.4,0.16],"color":"4b3326"},{"shape":"cube","position":[0,1.45,0],"size":[0.4,0.08,0.4],"color":"ffe14a","glow":true,"ink":false}]
+[{"shape":"pole","position":[0,0.7,0],"size":[0.16,1.4,0.16],"color":"4b3326","material":"wood"},{"shape":"cube","position":[0,1.45,0],"size":[0.4,0.08,0.4],"color":"ffe14a","glow":true,"ink":false}]

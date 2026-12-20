@@ -3,7 +3,13 @@
 import { writeFileSync, readFileSync } from 'node:fs';
 
 const root = new URL('../', import.meta.url);
-const out = (path, value) => writeFileSync(new URL(path, root), JSON.stringify(value) + '\n');
+// Surface finishes, as the Fantasy world uses them: a pattern on top of the part's colour.
+const FINISH = [[/^(rock\d|node|rubble|blockage)/, 'stone'], [/^(crate|shelf|sign|pen|depot|cashier|worker|loaded)/, 'wood'], [/^smelter/, 'brick']];
+const out = (path, value) => {
+  const finish = FINISH.find(([re]) => re.test(path.replace('models/', '')))?.[1];
+  if (finish && path.startsWith('models/')) value = value.map(p => p.material || p.glow ? p : { ...p, material: finish });
+  writeFileSync(new URL(path, root), JSON.stringify(value) + '\n');
+};
 
 // ---- Layout ----------------------------------------------------------------
 // A 300 m square, the largest the game allows, and all of it is surface: a town
@@ -59,7 +65,9 @@ const shopWalls = (({ x0, x1, z0, z1, top, door, lintel }) => [
   quad([-door, lintel, z1], [door, lintel, z1], [door, top, z1], [-door, top, z1]), // over the door
 ])(SHOP);
 const mesh = (color, quads) => ({ color, vertices: quads.flat(), triangles: quads.flatMap((_, i) => [[i * 4, i * 4 + 1, i * 4 + 2], [i * 4 + 2, i * 4 + 3, i * 4]]) });
-const clear = [town, ...PLOTS.map(p => [p.x - 10, p.z - 11, p.x + 12, p.z + 11])];
+// Roads: one east to west through the town, one south from it, and a ring that passes every plot.
+const ROADS = [[0, 0, 112, 4.4], [0, 34, 4.4, 44], [0, -56, 116, 4.4], [0, 56, 116, 4.4], [-56, 0, 4.4, 116], [56, 0, 4.4, 116]];
+const clear = [town, ...PLOTS.map(p => [p.x - 10, p.z - 11, p.x + 12, p.z + 11]), ...ROADS.map(([x, z, w, d]) => [x - w / 2 - 1, z - d / 2 - 1, x + w / 2 + 1, z + d / 2 + 1])];
 out('maps/quarry.json', {
   field_limit: LIMIT,
   player_spawns: [-3, 0, 3].flatMap(z => [-6, -3, 3, 6].map(x => [x, z + 2])),
@@ -73,27 +81,32 @@ out('maps/quarry.json', {
   terrain_meshes: [
     mesh('8a5a3c', shopWalls),
     mesh('4a3326', [quad([SHOP.x0 - 0.6, SHOP.top, SHOP.z0 - 0.6], [SHOP.x1 + 0.6, SHOP.top, SHOP.z0 - 0.6], [SHOP.x1 + 0.6, SHOP.top, SHOP.z1 + 0.6], [SHOP.x0 - 0.6, SHOP.top, SHOP.z1 + 0.6])]),
-    ...LAYERS.flatMap(l => [[ROOF, '7d9a5c'], [ROOF - 0.6, '2a2622']].map(([y, color]) => ({
+    // Each cavern: a floor just above the dug ground, a roof to walk on, and a dark ceiling under it.
+    ...LAYERS.flatMap(l => [[FLOOR + 0.06, l.floor], [ROOF, '7d9a5c'], [ROOF - 0.6, '2a2622']].map(([y, color]) => ({
     color,
     vertices: [[l.x - half, y, l.z - half], [l.x + half, y, l.z - half], [l.x + half, y, l.z + half], [l.x - half, y, l.z + half]],
     triangles: [[0, 1, 2], [2, 3, 0]],
   })))],
   prefabs: Object.fromEntries([['shoplamp', { model: 'blocks', visual: 'lamp', size: [0.4, 2.4, 0.4], player_radius: 0.5, light: { color: 'ffd9a0', height: 2.8, range: 14, energy: 3 } }], ...LAYERS.map((l, i) => [`lamp${i + 1}`, { model: 'blocks', visual: 'lamp', size: [0.4, 2.4, 0.4], player_radius: 0.5, light: { color: l.light, height: 2.6, range: 20, energy: 4 } }])]),
   objects: [{ prefab: 'shoplamp', x: -7.5, z: -22.5, color: 'ffd9a0' }, { prefab: 'shoplamp', x: 7.5, z: -13.5, color: 'ffd9a0' }, ...LAYERS.flatMap((l, i) => [[-13, -13], [13, -13], [-13, 13], [13, 13]].map(([dx, dz]) => ({ prefab: `lamp${i + 1}`, x: l.x + dx, z: l.z + dz, color: l.light })))],
+  decorations: [{ visual: 'shopfront', x: 0, z: -18 }],
   environment: {
-    variation: '6a8a4e', noise_scale: 14, margin: 60,
+    variation: '6a8a4e', noise_scale: 14, margin: 60, grain: 0.3,
     fog_color: 'e8d6bc', fog_density: 0.003, clouds: 0.3, sun_color: 'ffe9c4',
-    // The game allows sixteen patches: the town, the shop floor, and a floor for each cavern.
+    // Sixteen patches at most. Roads are a dark strip with a lighter one on top.
     patches: [
-      { center: [0, 0], size: [34, 30], color: 'b9ae9b', feather: 3 },
-      { center: [0, -18], size: [18, 12], color: '8f7350', feather: 0.3 },
-      ...LAYERS.map(l => ({ center: [l.x, l.z], size: [CELL, CELL], color: l.floor, feather: 0.5 })),
+      ...ROADS.flatMap(([x, z, w, d]) => [{ center: [x, z], size: [w, d], color: '7e6347', feather: 1.2 }]),
+      { center: [0, 0], size: [112, 2.6], color: 'aa8b67', feather: 0.9 }, { center: [0, 34], size: [2.6, 44], color: 'aa8b67', feather: 0.9 },
+      { center: [0, 0], size: [40, 34], color: '886d50', feather: 3, ellipse: true },
+      { center: [0, 1], size: [30, 22], color: '9f8b73', feather: 1.5, ellipse: true, paving: true },
+      { center: [0, -11], size: [4.4, 6], color: '8a7465', feather: 0.8, paving: true },
+      { center: [0, -18], size: [18, 12], color: '8f7350', feather: 0.3, paving: true },
     ],
   },
   scenery: [
     { visual: 'pine', origin: [0, 0, 0], spread: [98, 0, 98], count: 260, seed: 3, scale: [1.2, 2.8], yaw: [0, 6.283], shade: 0.35, exclude: clear },
     { visual: 'rock', origin: [0, 0, 0], spread: [98, 0, 98], count: 110, seed: 11, scale: [0.4, 1.8], yaw: [0, 6.283], shade: 0.3, exclude: clear },
-    { visual: 'tuft', origin: [0, 0, 0], spread: [98, 0, 98], count: 900, seed: 13, scale: [0.5, 1.1], yaw: [0, 6.283], shade: 0.25, exclude: [town] },
+    { visual: 'tuft', origin: [0, 0, 0], spread: [98, 0, 98], count: 900, seed: 13, scale: [0.5, 1.1], yaw: [0, 6.283], shade: 0.25, exclude: clear },
     // Trees on the cavern roofs and across the rest of the outer band. Scenery heights are
     // measured from the ground under them, which over a cavern is its floor.
     ...LAYERS.map((l, i) => ({ visual: 'pine', origin: [l.x, -FLOOR, l.z], spread: [22, 0, 22], count: 16, seed: 61 + i, scale: [1.2, 2.8], yaw: [0, 6.283], shade: 0.35 })),
@@ -189,6 +202,24 @@ out('models/lift.json', [
 ]);
 // A smelter with a drill rig beside it, so a plot needs no separate drill entity.
 out('models/rig.json', [...JSON.parse(readFileSync(new URL('models/smelter.json', root), 'utf8')), ...JSON.parse(readFileSync(new URL('models/drill.json', root), 'utf8')).map(p => ({ ...p, position: [p.position[0] + 0.5, p.position[1], p.position[2] - 3] }))]);
+// What blocks the way down: boulders across the shaft mouth, shored up with planks.
+out('models/blockage.json', [
+  part('round', [0, 0.7, 0], [2.4, 1.5, 2], '6a645d'), part('round', [-0.9, 0.45, 0.6], [1.3, 0.9, 1.2], '57514b'), part('round', [0.9, 0.5, -0.5], [1.4, 1, 1.1], '7a746c'), part('round', [0.2, 1.4, 0.2], [1.1, 0.8, 1], '5c5751'),
+  part('cube', [-1.3, 1, 0], [0.16, 2, 0.16], '6b4a33', { material: 'wood' }), part('cube', [1.3, 1, 0], [0.16, 2, 0.16], '6b4a33', { material: 'wood' }), part('cube', [0, 2.05, 0], [3, 0.16, 0.2], '6b4a33', { material: 'wood' }),
+  part('cube', [0, 1.5, 0.9], [1.2, 0.5, 0.05], 'ffcf2e', { glow: true, ink: false }),
+]);
+// The outside of the shop, laid over its plain walls: brick, timber posts, a pitched slate roof, an awning.
+const mat = m => ({ material: m, ink: false });
+out('models/shopfront.json', [
+  part('cube', [0, 2, -6.1], [18.3, 4, 0.16], 'b0795a', mat('brick')), part('cube', [-9.1, 2, 0], [0.16, 4, 12.3], 'b0795a', mat('brick')), part('cube', [9.1, 2, 0], [0.16, 4, 12.3], 'b0795a', mat('brick')),
+  part('cube', [-5.3, 2, 6.1], [7.4, 4, 0.16], 'b0795a', mat('brick')), part('cube', [5.3, 2, 6.1], [7.4, 4, 0.16], 'b0795a', mat('brick')), part('cube', [0, 3.4, 6.1], [3.2, 1.2, 0.16], 'b0795a', mat('brick')),
+  ...[[-9.15, -6.15], [9.15, -6.15], [-9.15, 6.15], [9.15, 6.15], [-1.7, 6.2], [1.7, 6.2]].map(([x, z]) => part('cube', [x, 2.05, z], [0.36, 4.1, 0.36], '4b3326', mat('wood'))),
+  part('cube', [0, 5.6, -3.3], [19.6, 0.2, 7.4], '3f4f5c', { ...mat('slate'), rotation: [-0.45, 0, 0] }), part('cube', [0, 5.6, 3.3], [19.6, 0.2, 7.4], '3f4f5c', { ...mat('slate'), rotation: [0.45, 0, 0] }),
+  part('cube', [0, 7.25, 0], [19.8, 0.3, 0.5], '2c3842', mat('slate')),
+  ...[-9.3, 9.3].map(x => ({ shape: 'triangles', position: [0, 0, 0], size: [1, 1, 1], color: 'd8c29a', ink: false, vertices: [[x, 4, -6.4], [x, 4, 6.4], [x, 7.1, 0]], indices: [0, 1, 2, 0, 2, 1] })),
+  part('cube', [0, 3.05, 7], [4.4, 0.1, 1.8], 'c94f3d', { ...mat('canvas'), rotation: [0.22, 0, 0] }), part('pole', [-2, 1.4, 7.7], [0.1, 2.8, 0.1], '4b3326'), part('pole', [2, 1.4, 7.7], [0.1, 2.8, 0.1], '4b3326'),
+  part('cube', [0, 4.55, 6.3], [6, 1, 0.14], '5a3a26', mat('wood')), part('cube', [0, 4.55, 6.39], [5.4, 0.5, 0.04], 'ffe14a', { glow: true, ink: false }),
+]);
 // A goat pen: four posts, rails between them, and a trough.
 out('models/pen.json', [
   ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]) => part('pole', [x, 0.5, z], [0.14, 1, 0.14], '4b3326')),
@@ -214,7 +245,7 @@ out('models/pickaxe.json', [
   part('cone', [0, 0.85, -0.38], [0.1, 0.3, 0.1], 'c9d1d9', { ...STEEL, ...held, rotation: [-1.5708, 0, 0] }),
   part('cone', [0, 0.85, 0.38], [0.1, 0.3, 0.1], 'c9d1d9', { ...STEEL, ...held, rotation: [1.5708, 0, 0] }),
 ]);
-out('materials.json', { steel: { metallic: 0.9, roughness: 0.25 } });
+out('materials.json', { steel: { metallic: 0.9, roughness: 0.25 }, wood: { metallic: 0, roughness: 0.7, pattern: 'wood' }, stone: { metallic: 0, roughness: 0.86, pattern: 'stone' }, brick: { metallic: 0, roughness: 0.92, pattern: 'masonry' }, slate: { metallic: 0.06, roughness: 0.6, pattern: 'shingles' }, canvas: { metallic: 0, roughness: 0.9, pattern: 'canvas' } });
 out('hud.json', { progress: { hidden: true }, quests: { hidden: true }, flight: { hidden: true }, pack: { hidden: true } });
 
 // ---- Sounds: [start, length, from Hz, to Hz, volume, noise share] -----------

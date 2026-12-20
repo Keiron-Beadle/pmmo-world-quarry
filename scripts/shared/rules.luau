@@ -12,6 +12,8 @@ shared.DEPOT_X = -5
 shared.PLOT = 9 -- a plot reaches this far from its centre, each way
 shared.LIFT_X = 8 -- each plot's own lift
 shared.LIFT_OUT = 3
+shared.BLOCK_X = 8 -- the blocked shaft beside the lift
+shared.BLOCK_OUT = -2
 shared.SIGN_OUT = -7
 
 shared.FLOOR = -12 -- height of every cavern floor

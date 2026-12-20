@@ -87,7 +87,8 @@ class Game {
   // Press a key that needs no target, standing `dx, dz` from the middle of your plot.
   press(p, key, dx = 0, dz = 0) { assert.ok(key in this.binds); const at = PLOTS[p.view.plot - 1]; p.x = at.x + dx; p.z = at.z + dz; this.hooks.fire('Input', this.api(p), key); this.step(); }
   // Buy crate `i` at its shelf, carry it home and unbox it on clear ground.
-  buy(p, i) { this.use(p, 'E', `shelf${i}`); this.send(p, 'buy', {}); this.press(p, 'F', ...[[0, 0], [-5, -4], [4, 4], [-5, 5]][i - 1]); }
+  shop(p, i) { p.x = -10 + i * 4; p.z = -21; this.send(p, 'buy', { track: i }); this.step(); }
+  buy(p, i) { this.shop(p, i); this.press(p, 'F', ...[[0, 0], [-5, -4], [4, 4], [-5, 5]][i - 1]); }
 }
 const S = o => ({ v: 2, day: TODAY, ...o }); // a save from this version
 
@@ -106,13 +107,12 @@ test('mine, sell, buy crates at the shop, carry them home and unbox them', () =>
   g.use(p, 'Mouse1', 'rock1'); g.step(); assert.equal(p.view.stock, '1'); assert.equal(p.view.coins, '0');
   g.use(p, 'Mouse1', 'depot1'); g.step(); assert.equal(p.view.stock, '1', 'a click does not sell');
   g.use(p, 'E', 'depot1'); g.step(); assert.equal(p.view.coins, '1');
-  g.send(p, 'buy', {}); g.step(); assert.equal(p.view.crate, 0, 'no purchase without standing at a shelf');
-  g.use(p, 'E', 'shelf1'); g.send(p, 'buy', {}); g.step(); assert.match(p.notice, /Pick head costs 20 coins/);
-  g.grind(p, 20); g.step(); const had = +p.view.coins; /* the save lags the purse */ g.use(p, 'E', 'shelf1'); g.send(p, 'buy', {}); g.step();
+  g.shop(p, 1); assert.match(p.notice, /Pick head costs 20 coins/);
+  g.grind(p, 20); g.step(); const had = +p.view.coins; /* the save lags the purse */ p.x = 0; p.z = 0; g.send(p, 'buy', { track: 1 }); g.step(); assert.equal(p.view.crate, 0, 'no purchase from outside the shop'); g.send(p, 'buy', { track: 9 }); g.shop(p, 1);
   assert.equal(p.view.crate, 1); assert.equal(p.store.crate, 1, 'a crate in hand survives leaving'); assert.equal(p.store.coins, had - 20, 'paid on the spot, and saved');
   p.client.view.set('player', toTable({ x: 0, y: 0.9, z: -8 }));
   assert.ok(p.client.frame().some(t => /^Carrying: Pick head/.test(t))); assert.equal(p.client.models[0].model, 'crate1');
-  g.use(p, 'E', 'shelf2'); g.send(p, 'buy', {}); g.step(); assert.match(p.notice, /Carry home the crate you have/);
+  g.shop(p, 2); assert.match(p.notice, /Carry home the crate you have/);
   p.x = 0; p.z = -18; g.hooks.fire('Input', g.api(p), 'F'); g.step(); assert.match(p.notice, /Stand on your own plot/); assert.equal(p.view.crate, 1);
   g.press(p, 'F'); assert.match(p.notice, /Pick head unboxed: level 1/);
   assert.deepEqual([p.store.pick, p.store.crate, p.view.l1, p.view.p1], [1, 0, 'Level 1', '40']);
@@ -126,13 +126,21 @@ test('mine, sell, buy crates at the shop, carry them home and unbox them', () =>
   g.press(p, 'F', 4, 5); assert.match(p.notice, /Too close/); g.press(p, 'F', 6, -8); assert.match(p.notice, /Smelter kit moved/);
   assert.deepEqual(g.entities.get('m1_2').data.get('Position'), { x: -64, z: -78, yaw: 0 }); assert.deepEqual([p.store.x2, p.store.z2, p.view.moving], [1060, 920, 0]); assert.equal(p.view.next, 'Dig to Tunnels');
   const before = p.store.coins; g.step(10 * HZ); const made = p.store.coins - before; assert.ok(made > 140 && made <= 160, `two goats at 16 a second made ${made} in ten seconds with no clicks`);
-  // Digging deeper keeps everything and pays double from then on.
-  const rate = p.view.rate; g.grind(p, 100); g.send(p, 'dig', {}); g.step(HZ);
-  assert.equal(p.store.depth, 1); assert.equal(p.store.pick, 3); assert.notEqual(p.view.rate, rate); assert.equal(g.entities.get('rock1').data.get('Model').id, 'rock2');
-  assert.equal(g.entities.get('sign1').data.get('Sign').detail, 'Reached Tunnels'); assert.equal(p.view.next, 'Dig to Old Mine'); assert.equal(p.view.dig, '800k');
-  const poor = g.join('Bo'); g.step(2); g.send(poor, 'dig', {}); g.step(); assert.equal(poor.view.depth, 0); assert.match(poor.notice, /Digging to Tunnels costs 100 coins/);
   // A save from before the shop starts again.
   const old = g.join('Cy', { coins: 999, stage: 11, depth: 3, total: 5000 }); g.step(HZ); assert.deepEqual([old.view.coins, old.view.depth, old.store.v, old.store.coins], ['0', 0, 2, 0]);
+});
+
+test('the way down is a blockage you dig out, a swing and some coins at a time', () => {
+  const g = new Game(), p = g.join('Ana', S({ coins: 60000, pick: 2 })), poor = g.join('Bo', S({ coins: 2000 })); g.step(2);
+  assert.deepEqual(g.entities.get('block1').data.get('Block'), { plot: 1, name: 'Tunnels', left: '50k', progress: 0 });
+  const dig = (who, id, n) => { for (let i = 0; i < n; i++) { g.use(who, 'Mouse1', id); g.step(6); } g.step(HZ); /* saves are once a second */ };
+  dig(p, 'block1', 39); assert.deepEqual([p.view.depth, p.store.dug, p.view.dig, p.view.swing], [0, 48750, '1250', '-1250']); assert.equal(g.entities.get('block1').data.get('Block').progress, 0.975);
+  dig(poor, 'block1', 1); assert.equal(poor.view.coins, '2000', 'nobody digs your shaft for you');
+  dig(poor, 'block2', 3); assert.equal(poor.store.dug, 2000); assert.match(poor.notice, /Digging costs coins: 48000 more to reach Tunnels/);
+  const rate = p.view.rate; g.swing(p, -70 + 8, -70 + 2); g.step(HZ); assert.match(p.notice, /The shaft reaches Tunnels/, 'the pickaxe digs too');
+  assert.deepEqual([p.store.depth, p.store.dug, p.store.pick, p.store.coins], [1, 0, 2, 10000]); assert.equal(g.entities.get('rock1').data.get('Model').id, 'rock2');
+  assert.equal(g.entities.get('sign1').data.get('Sign').detail, 'Reached Tunnels'); assert.equal(p.view.next, 'Dig to Old Mine'); assert.equal(p.view.dig, '800k');
+  assert.equal(g.entities.get('block1').data.get('Block').name, 'Old Mine'); assert.ok(!new Game().receivers.dig, 'no way to dig from a menu');
 });
 
 test('an autoclicker gains nothing past the limit', () => {
@@ -183,7 +191,7 @@ test('the screen reacts to swings, sales and purchases, and draws the goats', ()
   c.view.set('target', toTable({ distance: 2, Machine: g.entities.get('m1_3').data.get('Machine') })); assert.ok(c.frame().includes('[E]  Pick up the Goat in a box to move it'));
   c.view.set('target', toTable({ distance: 2, Crate: g.entities.get('shelf2').data.get('Crate') })); assert.ok(c.frame().includes('[E]  Buy Smelter kit for 352 coins'));
   c.hooks.fire('Input', 'E', true); assert.equal(c.menu, 'buy'); c.drawn = []; c.hooks.fire('DrawMenu', 'buy'); assert.ok(c.drawn.includes('Price:  352 coins') && c.drawn.includes('You have:  Level 2'));
-  c.hooks.fire('Click', 'buy', 'buy'); assert.deepEqual(c.sent.pop(), ['buy', {}]); assert.equal(c.menu, null);
+  c.hooks.fire('Click', 'buy', 'buy'); assert.deepEqual(c.sent.pop(), ['buy', { track: 2 }]); assert.equal(c.menu, null);
   c.view.set('target', toTable({ distance: 2, Rock: { plot: 2 } })); assert.ok(c.frame().includes('[Click]  Lend a hand: you both get paid'));
   for (const e of g.entities.values()) c.hooks.fire('DrawWorld', toTable({ distance: 5, ...Object.fromEntries(e.data) }));
   for (let i = 0; i < 600; i++) { c.frame(); const [x, z] = [c.models[0].x, c.models[0].z]; assert.ok(x >= -76.1 && x <= -70 && z <= -68 && z >= -75, `goat at ${x},${z}`); }
@@ -249,7 +257,6 @@ test('the lift goes only to caverns you have opened, and their ore nodes pay, cr
   // The menu: twelve caverns, only the opened ones enabled, and a click asks for the ride.
   const c = p.client; c.frame(); c.view.set('target', toTable({ distance: 2, Lift: { layer: 0, plot: 2 } })); c.hooks.fire('Input', 'E', true); assert.equal(c.menu ?? null, null, 'not at a neighbour\'s shaft');
   c.view.set('target', toTable({ distance: 2, Lift: { layer: 0, plot: 1 } })); c.hooks.fire('Input', 'E', true); assert.equal(c.menu, 'lift');
-  c.drawn = []; c.hooks.fire('DrawMenu', 'lift'); assert.ok(c.drawn.includes('Hell') && c.drawn.some(t => /^Dig to Crypts   4(\.\d)?M$/.test(t)) && c.drawn.length <= 64);
-  c.hooks.fire('Click', 'lift', 'dig'); assert.deepEqual(c.sent.pop(), ['dig', {}]);
+  c.drawn = []; c.hooks.fire('DrawMenu', 'lift'); assert.ok(c.drawn.includes('Hell') && c.drawn.includes('Crypts: blocked, dig it out') && c.drawn.length <= 64);
   c.hooks.fire('Click', 'lift', 'L2'); assert.deepEqual(c.sent, [['ride', { layer: 2 }]]); assert.equal(c.menu, null);
 });
