@@ -526,35 +526,6 @@ hook.Add("Input", "Quarry.use", function(player, key, entity)
     end
 end)
 
--- The pickaxe everyone holds. A swing counts when its holder stands at a rock
--- face: their own, or a neighbour's to lend a hand.
-ecs.on("PrimaryPressed", {"Pick", "ToolInput"}, function(tool)
-    local holder = tool:get("Owner")
-    local profile = holder and profiles[holder.id]
-    if not profile then return end
-    local tick = tool:get("ToolInput").tick
-    tool:set("Animation", {clip = "swing", start = tick, finish = tick + 14})
-    for plot = 1, shared.PLOTS do
-        local owner = profiles[owners[plot]]
-        local at = centre(plot)
-        local dx, dz = holder.x - at.x, holder.z - (at.z + shared.ROCK_OUT * at.out)
-        if owner and dx * dx + dz * dz <= 16 then
-            if owner == profile then mine(profile) else help(profile, owner) end
-        end
-        -- The pickaxe digs at your own blocked shaft too.
-        dx, dz = holder.x - at.x - shared.BLOCK_X, holder.z - at.z - shared.BLOCK_OUT * at.out
-        if owner == profile and dx * dx + dz * dz <= 12 then dig(holder, profile) end
-    end
-    local layer = LAYERS[profile.where or 0]
-    if not layer then return end
-    for k, spot in ipairs(NODES) do
-        local dx, dz = holder.x - layer.x - spot.x, holder.z - layer.z - spot.z
-        local entity = ecs.find("node" .. (profile.where or 0) .. "_" .. k)
-        if entity and dx * dx + dz * dz <= 16 then strike(profile, entity) end
-    end
-end)
-
-
 -- Clients print numbers with a decimal point, so everything shown is sent as text.
 local function viewOf(profile)
     local dig = digCost(profile)

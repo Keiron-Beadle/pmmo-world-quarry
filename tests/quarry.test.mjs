@@ -44,7 +44,6 @@ class Game {
     const shared = new Table(); for (const f of SHARED) run(read(f), { shared });
     for (const [k, v] of shared.map) assert.equal(typeof v, 'number', `shared.${k} must be a plain number`);
     this.receivers = {};
-    run(read('scripts/entities/pickaxe.luau'), { ecs });
     run(read('scripts/server/quarry.luau'), { shared, ecs, net: toTable({ receive: (n, fn) => { this.receivers[n] = fn; }, readUInt: bits => { assert.equal(bits, 8); return this.inbox.shift(); } }), HZ, hook: this.hooks.table, pairs, ipairs, math: toTable(math), input: toTable({ bind: (k, r) => { this.binds[k] = r; } }), tonumber });
     this.hooks.fire('Start');
   }
@@ -60,8 +59,6 @@ class Game {
     if (claim) { const free = [...this.entities.values()].find(e => e.data.get('Sign')?.free); if (free && !p.store.home) this.use(p, 'E', free.get('id')); }
     return p; }
   leave(p) { this.players = this.players.filter(x => x !== p); }
-  // A pickaxe swing by a player standing at x, z.
-  swing(p, x, z) { const data = { Owner: { id: p.id, x, z }, ToolInput: { tick: this.tick } }; this.on.PrimaryPressed(toTable({ get: (_, n) => toTable(data[n]), set: (_, n, v) => { checkFields(fromTable(v), n); p.anim = fromTable(v); } })); }
   // A message from a client: each value is one byte.
   send(p, name, ...bytes) { this.inbox = bytes; this.receivers[name](bytes.length * 8, this.api(p)); }
   use(p, key, id) { assert.ok(key in this.binds); const e = this.entities.get(id); assert.ok(e, `no entity ${id}`); this.hooks.fire('Input', this.api(p), key, e); }
@@ -138,7 +135,7 @@ test('the way down is a blockage you dig out, a swing and some coins at a time',
   dig(p, 'block1', 39); assert.deepEqual([p.view.depth, p.store.dug, p.view.dig, p.view.swing], [0, 48750, '1250', '-1250']); assert.equal(g.entities.get('block1').data.get('Block').progress, 0.975);
   dig(poor, 'block1', 1); assert.equal(poor.view.coins, '2000', 'nobody digs your shaft for you');
   dig(poor, 'block2', 3); assert.equal(poor.store.dug, 2000); assert.match(poor.notice, /Digging costs coins: 48000 more to reach Tunnels/);
-  const rate = p.view.rate; g.swing(p, -70 + 8, -70 + 2); g.step(HZ); assert.match(p.notice, /The shaft reaches Tunnels/, 'the pickaxe digs too');
+  const rate = p.view.rate; dig(p, 'block1', 1); assert.match(p.notice, /The shaft reaches Tunnels/);
   assert.deepEqual([p.store.depth, p.store.dug, p.store.pick, p.store.coins], [1, 0, 2, 10000]); assert.equal(g.entities.get('rock1').data.get('Model').id, 'rock2');
   assert.equal(g.entities.get('sign1').data.get('Sign').detail, 'Reached Tunnels'); assert.equal(p.view.next, 'Dig to Old Mine'); assert.equal(p.view.dig, '800k');
   assert.equal(g.entities.get('block1').data.get('Block').name, 'Old Mine'); assert.ok(!new Game().receivers.dig, 'no way to dig from a menu');
@@ -211,14 +208,6 @@ test('the screen ranks the players in this lobby by what they have earned', () =
   c.drawn = []; c.hooks.fire('DrawMenu', 'talk'); assert.ok(c.drawn.includes('A pick head or two, then a smelter kit so')); c.hooks.fire('Click', 'talk', 'close'); assert.equal(c.menu, null);
 });
 
-test('the pickaxe mines at your rock, helps at a neighbour\'s, and a click never counts twice', () => {
-  const g = new Game(), p = g.join('Ana'), q = g.join('Bo'); g.step(2);
-  assert.ok(!world.files.includes('inventory.json'), 'the game no longer accepts one');
-  g.swing(p, -70, -73); g.use(p, 'Mouse1', 'rock1'); g.step(); assert.equal(p.view.mined, 1); assert.equal(p.anim.clip, 'swing');
-  g.step(10); g.swing(p, 0, 0); g.step(); assert.equal(p.view.mined, 1, 'nothing to hit by the road');
-  g.step(10); g.swing(p, -25, -78); g.step(); assert.equal(q.view.helped, 1);
-});
-
 test('swings in a row build a chain, and a rich seam pays five times over', () => {
   const g = new Game(), p = g.join('Ana', S({ pick: 1 })); g.step(2);
   for (let i = 0; i < 60; i++) { g.use(p, 'E', 'rock1'); g.step(10); }
@@ -251,7 +240,6 @@ test('the lift goes only to caverns you have opened, and their ore nodes pay, cr
   g.send(p, 'ride', 2); assert.deepEqual(p.at, { x: -75, y: -11.1, z: -121 }); g.step(); assert.equal(p.view.where, 2);
   const before = p.store.coins ?? 0; g.use(p, 'E', 'node2_1'); g.step(HZ); assert.equal(p.store.coins - before, 1 * 3 * 3, 'power 1, value 3 at depth 2, three times over');
   g.use(q, 'E', 'node2_1'); g.step(); assert.equal(q.view.mined, 0, 'no pay in a cavern you have not opened');
-  g.step(20); g.swing(p, -75 + 11, -125 - 12); g.step(); assert.equal(p.view.mined, 2, 'the pickaxe works on nodes');
   for (let i = 0; i < 30; i++) { g.use(p, 'E', 'node2_1'); g.step(8); }
   assert.equal(g.entities.get('node2_1').data.get('Model').id, 'rubble'); const mined = p.view.mined; g.use(p, 'E', 'node2_1'); g.step(); assert.equal(p.view.mined, mined);
   g.step(21 * HZ); assert.equal(g.entities.get('node2_1').data.get('Model').id, 'node2');
