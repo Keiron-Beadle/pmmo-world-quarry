@@ -12,6 +12,9 @@ local rules = {
     seam = 5,           -- swings pay this many times over during a rich seam
     combo = 0.02,       -- each swing in a chain adds this much, up to shared.COMBO_MAX
     combo_gap = 1.5,    -- seconds before a chain is lost
+    node = 3,           -- a swing at an ore node in your deepest cavern pays this many times a swing at home
+    node_hits = 25,     -- swings before a node crumbles
+    node_rest = 20,     -- seconds before it grows back
     help = 0.5,         -- share paid to both sides for a swing at a neighbour's rock
     streak_limit = 7,   -- days in a row that keep raising the daily bonus
     stock_limit = 250,  -- ore the depot holds before a smelter is built
@@ -21,7 +24,7 @@ local POWER = {1, 2, 3, 5}   -- ore a swing, by pick
 local VALUE = {1, 2, 5, 12}  -- coins an ore, by vein
 local VEINS = {"Stone", "Copper", "Silver", "Gold"}
 local stages = shared.STAGES
-local DEEPER = 500000 -- digging a level deeper costs this, times four for each level
+local DEEPER = 1500000 -- opening the first cavern costs this; each one after costs more by the square of its number
 local BOARD_SIZE = 5
 
 local now = 0
@@ -33,9 +36,9 @@ local top = {}      -- richest quarries, by coins ever earned
 local function nextStage(profile)
     local stage = stages[profile.stage + 1]
     if stage then return {name = stage.name, cost = stage.cost} end
-    local cost = DEEPER
-    for i = 1, math.min(profile.depth, 6) do cost = cost * 4 end
-    return {name = "Dig to level " .. profile.depth + 2, cost = math.min(rules.cap, cost), deeper = true}
+    local cost = DEEPER * (profile.depth + 1) * (profile.depth + 1)
+    local layer = shared.LAYERS[profile.depth + 1]
+    return {name = layer and "Lift to " .. layer.name or "Dig deeper still", cost = math.min(rules.cap, cost), deeper = true}
 end
 
 -- Work out what a quarry has from how many upgrades were bought.
@@ -61,9 +64,9 @@ end
 
 -- ---- Plots ------------------------------------------------------------------
 local function centre(plot)
-    local x = -30 + math.floor((plot - 1) / 2) * 20
+    local x = -63 + math.floor((plot - 1) / 2) * 18
     local out = plot % 2 == 1 and -1 or 1
-    return {x = x, z = out * 18, out = out}
+    return {x = x, z = out * 22, out = out}
 end
 
 local function place(id, model, x, z, width, height)
@@ -87,20 +90,15 @@ local function build(plot)
     local sign = place("sign" .. plot, "sign", x, z + shared.SIGN_OUT * out, 0.6, 1.6)
     if not profile then
         sign:set("Sign", {title = "Free plot", detail = "Join to claim it"})
-        for _, part in ipairs({"rock", "depot", "pad", "drill"}) do remove(part .. plot) end
+        for _, part in ipairs({"rock", "depot", "pad"}) do remove(part .. plot) end
         return
     end
-    sign:set("Sign", {title = profile.name, detail = VEINS[profile.tier] .. " quarry   level " .. profile.depth + 1})
+    sign:set("Sign", {title = profile.name, detail = profile.depth > 0 and "Reached " .. shared.LAYERS[math.min(profile.depth, #shared.LAYERS)].name or VEINS[profile.tier] .. " quarry"})
     place("rock" .. plot, "rock" .. profile.tier, x, z + shared.ROCK_OUT * out, 3.4, 2.6):set("Rock", {plot = plot})
-    place("depot" .. plot, profile.smelter and "smelter" or "depot", x + shared.DEPOT_X, z, 2.4, 2):set("Depot", {plot = plot})
+    place("depot" .. plot, profile.drills > 0 and "rig" or profile.smelter and "smelter" or "depot", x + shared.DEPOT_X, z, 2.4, 2):set("Depot", {plot = plot})
     local nxt = nextStage(profile)
     local name, cost = nxt.name, nxt.cost
     place("pad" .. plot, "pad", x + shared.PAD_X, z, 1.8, 1.3):set("Pad", {plot = plot, name = name, cost = "" .. cost})
-    if profile.drills > 0 then
-        place("drill" .. plot, "drill", x + shared.DRILL_X, z + shared.DRILL_OUT * out, 1.8, 3.6)
-    else
-        remove("drill" .. plot)
-    end
 end
 
 local function publish()
@@ -140,7 +138,15 @@ end
 hook.Add("Start", "Quarry.setup", function()
     -- Plots belong to whoever is here now, so nothing from an earlier session stays.
     for plot = 1, shared.PLOTS do build(plot) end
-    local saved = place("board", "board", 0, -6, 0.9, 1.6):get("Board")
+    -- The lift on the surface, and in every cavern a lift back up and some ore.
+    place("lift0", "lift", 0, shared.LIFT_Z, 3, 3.6):set("Lift", {layer = 0})
+    for i, layer in ipairs(shared.LAYERS) do
+        place("lift" .. i, "lift", layer.x, layer.z, 3, 3.6):set("Lift", {layer = i})
+        for k, spot in ipairs(shared.NODES) do
+            place("node" .. i .. "_" .. k, "node" .. i, layer.x + spot.x, layer.z + spot.z, 2.6, 2.2):set("Node", {layer = i, spot = k, ore = layer.ore})
+        end
+    end
+    local saved = place("board", "board", 0, -8, 0.9, 1.6):get("Board")
     if not saved then return end
     for i = 1, BOARD_SIZE do
         local name, score = saved["name" .. i], tonumber(saved["score" .. i] or "")
@@ -258,6 +264,46 @@ local function help(profile, owner)
     owner.helped = (owner.helped or 0) + 1
 end
 
+-- Ore nodes in the caverns are shared: anyone down there can work them, and a
+-- node crumbles after enough swings and grows back a little later.
+local nodes = {} -- entity ID -> {left, back}
+
+local function strike(profile, entity)
+    local node = entity:get("Node")
+    local state = nodes[entity.id] or {left = rules.node_hits}
+    nodes[entity.id] = state
+    if state.back or node.layer > profile.depth or not allowed(profile) then return end
+    profile.combo = now - profile.last <= rules.combo_gap * HZ and math.min(shared.COMBO_MAX, profile.combo + 1) or 1
+    profile.last = now
+    -- The deepest cavern you have reached pays best; the ones above it pay less.
+    local gain = profile.power * profile.value * rules.node * (1 + node.layer) / (1 + profile.depth) * (1 + rules.combo * (profile.combo - 1))
+    profile.mined = profile.mined + 1
+    profile.hit = math.max(1, math.floor(gain))
+    earn(profile, profile.hit)
+    state.left = state.left - 1
+    if state.left <= 0 then
+        state.back = now + rules.node_rest * HZ
+        entity:set("Model", {id = "rubble"})
+    end
+end
+
+-- Send a player to a cavern they have opened, or back to the surface.
+local function ride(player, layer)
+    local profile = profiles[player.id]
+    if not profile then return end
+    local to = shared.LAYERS[layer]
+    if layer == 0 then
+        player:teleport({x = 0, y = 0.9, z = shared.LIFT_Z - 4}, 0)
+    elseif to and layer <= profile.depth then
+        player:teleport({x = to.x, y = shared.FLOOR + 0.9, z = to.z + 4}, 0)
+    else
+        return
+    end
+    profile.where = layer
+    profile.rides = (profile.rides or 0) + 1
+end
+net.receive("ride", function(player, data) ride(player, math.floor(tonumber(data.layer) or -1)) end)
+
 local function sell(player, profile)
     if profile.smelter then
         outbox[player.id] = "The smelter sells your ore for you."
@@ -300,6 +346,14 @@ end
 hook.Add("Input", "Quarry.use", function(player, key, entity)
     local profile = profiles[player.id]
     if not profile or not entity then return end
+    if entity:has("Node") then
+        strike(profile, entity)
+        return
+    elseif entity:has("Lift") then
+        -- Going down is chosen from a menu on the client; any lift below goes up.
+        if key == "E" and entity:get("Lift").layer > 0 then ride(player, 0) end
+        return
+    end
     local part = entity:get("Rock") or entity:get("Depot") or entity:get("Pad")
     if not part then return end
     if part.plot ~= profile.plot then
@@ -336,6 +390,13 @@ ecs.on("PrimaryPressed", {"Pick", "ToolInput"}, function(tool)
             if owner == profile then mine(profile) else help(profile, owner) end
         end
     end
+    local layer = shared.LAYERS[profile.where or 0]
+    if not layer then return end
+    for k, spot in ipairs(shared.NODES) do
+        local dx, dz = holder.x - layer.x - spot.x, holder.z - layer.z - spot.z
+        local entity = ecs.find("node" .. (profile.where or 0) .. "_" .. k)
+        if entity and dx * dx + dz * dz <= 16 then strike(profile, entity) end
+    end
 end)
 
 local function short(n)
@@ -355,7 +416,7 @@ local function viewOf(profile)
         plot = profile.plot, px = x, pz = z, out = out,
         coins = short(profile.coins), stock = "" .. profile.stock, smelter = profile.smelter,
         rate = "+" .. short(profile.rate) .. " /s", swing = "+" .. short(profile.hit or 0),
-        stage = profile.stage, level = "" .. profile.depth + 1, chain = "x" .. profile.combo, deeper = profile.deeper or 0, helped = profile.helped or 0,
+        stage = profile.stage, depth = profile.depth, where = profile.where or 0, rides = profile.rides or 0, chain = "x" .. profile.combo, deeper = profile.deeper or 0, helped = profile.helped or 0,
         combo = now - profile.last <= rules.combo_gap * HZ and profile.combo or 0,
         seam = math.max(0, ((profile.seamUntil or 0) - now) / HZ),
         streak = "Day " .. profile.streak, daily = now < (profile.awayUntil or 0) and profile.daily or nil,
@@ -396,6 +457,13 @@ hook.Add("Step", "Quarry.run", function(tick, players)
         end
         player.notice = outbox[id]
         outbox[id] = nil
+    end
+    for id, state in pairs(nodes) do
+        if state.back and now >= state.back then
+            local entity = ecs.find(id)
+            state.back, state.left = nil, rules.node_hits
+            if entity then entity:set("Model", {id = "node" .. entity:get("Node").layer}) end
+        end
     end
     for id, profile in pairs(profiles) do
         if not present[id] then

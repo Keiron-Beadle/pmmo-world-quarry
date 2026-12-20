@@ -21,10 +21,13 @@ local helped = -1
 local thanks = 1  -- 0 to 1, the "a neighbour helped" note
 local pulse = 0
 
-local eight = {1, 2, 3, 4, 5, 6, 7, 8}
+local sixteen = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
+local layers = shared.LAYERS
+local rides = -1
 local three = {1, 2, 3}
 -- Names are spelled out because a client joins the number 6 to text as "6.0".
-local counts = {"w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8"}
+local counts = {"w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8", "w9", "w10", "w11", "w12", "w13", "w14", "w15", "w16"}
+local buttons = {"L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10", "L11", "L12"}
 local goats = {"g1", "g2", "g3", "g4", "g5", "g6", "g7", "g8", "g9", "g10", "g11", "g12", "g13", "g14", "g15", "g16"}
 
 hook.Add("Update", "Quarry.react", function(dt)
@@ -34,12 +37,20 @@ hook.Add("Update", "Quarry.react", function(dt)
     float = math.min(1, float + dt * 1.6)
     cheer = math.min(1, cheer + dt * 0.8)
     local rock = {x = game.px, y = 1.4, z = game.pz + shared.ROCK_OUT * game.out}
+    -- Down a cavern the sparks fly where the player stands, at whichever node they are working.
+    if game.where > 0 and view.player.x then rock = {x = view.player.x, y = shared.FLOOR + 1.4, z = view.player.z} end
     if mined < 0 then -- first snapshot: nothing happened yet
         mined = game.mined
         bought = game.bought
         sold = game.sold
         deeper = game.deeper
         helped = game.helped
+        rides = game.rides
+    end
+    if game.rides ~= rides then -- the lift arrived
+        rides = game.rides
+        audio.play("back")
+        camera.shake(0.2, 0.5)
     end
     thanks = math.min(1, thanks + dt * 0.5)
     if game.helped ~= helped then
@@ -99,13 +110,13 @@ hook.Add("Render", "Quarry.goats", function(dt)
     local game = view.data
     if not game.plot then return end
     local used = 0
-    for k, _ in ipairs(eight) do
+    for k, _ in ipairs(sixteen) do
         local plot = game.plot + k - 1
         if plot > shared.PLOTS then plot = plot - shared.PLOTS end
-        local x = -30 + math.floor((plot - 1) / 2) * 20
+        local x = -63 + math.floor((plot - 1) / 2) * 18
         local out = 1
         if plot > math.floor(plot / 2) * 2 then out = -1 end
-        local z = out * 18
+        local z = out * 22
         local toDepot = 2.356 * out -- the model faces east at yaw 0
         local count = game[counts[plot]]
         for i, _ in ipairs(three) do
@@ -163,7 +174,9 @@ hook.Add("Draw", "Quarry.hud", function()
         draw.rect(cx - 190, h * 0.2 + 18, 380, 38, ink)
         draw.text(cx - 172, h * 0.2 + 44, game.daily, 18, green)
     end
-    draw.text(30, 204, "Level " .. game.level .. " quarry      [Q]  Ledger", 13, "ffffffb0")
+    local place = "Surface"
+    if game.where > 0 then place = layers[game.where].name end
+    draw.text(30, 204, place .. "      [Q]  Ledger", 13, "ffffffb0")
     -- A chain of swings fills the bar; it empties if you stop.
     if game.combo > 1 then
         draw.rect(cx - 102, h * 0.62, 204, 14, ink)
@@ -184,6 +197,18 @@ hook.Add("Draw", "Quarry.hud", function()
     local target = view.target
     if not target or target.distance > shared.REACH then return end
     local part = target.Rock or target.Depot or target.Pad
+    if target.Node then
+        draw.rect(cx - 190, h - 56, 380, 36, ink)
+        draw.text(cx - 172, h - 32, "[Click] or [E]  Mine " .. target.Node.ore, 16, white)
+    elseif target.Lift then
+        local line = "[E]  Ride up to the surface"
+        if target.Lift.layer == 0 then
+            line = "[E]  Take the lift down"
+            if game.depth == 0 then line = "The lift opens once you own every upgrade" end
+        end
+        draw.rect(cx - 190, h - 56, 380, 36, ink)
+        draw.text(cx - 172, h - 32, line, 16, white)
+    end
     if not part then return end
     local line = "This quarry belongs to someone else"
     if target.Rock and part.plot ~= game.plot then line = "[Click]  Lend a hand: you both get paid" end
@@ -231,17 +256,35 @@ hook.Add("DrawWorld", "Quarry.signs", function(entity)
 end)
 
 -- The ledger: the whole upgrade list, and what digging deeper is worth.
-hook.Add("Input", "Quarry.ledger", function(key, pressed)
-    if key == "Q" and pressed and view.data.plot then ui.open("ledger") end
+hook.Add("Input", "Quarry.menus", function(key, pressed)
+    if not pressed or not view.data.plot then return end
+    local target = view.target
+    if key == "Q" then
+        ui.open("ledger")
+    elseif key == "E" and target and target.Lift and target.Lift.layer == 0 and target.distance <= shared.REACH and view.data.depth > 0 then
+        ui.open("lift")
+    end
 end)
 
 hook.Add("DrawMenu", "Quarry.ledger", function(menu)
     local game = view.data
     local x = view.width / 2 - 200
     local y = view.height / 2 - 250
+    -- The lift: every cavern, with the ones not yet reached greyed out.
+    if menu == "lift" then
+        draw.rect(x, y, 400, 500, "14102cf0")
+        draw.text(x + 20, y + 36, "Lift", 24, gold)
+        for i, layer in ipairs(layers) do
+            local open = i <= game.depth
+            draw.button(buttons[i], x + 20, y + 22 + i * 32, 240, 28, layer.name, open and "304b3a" or "26222e", open and "fff3d7" or "ffffff50", open)
+            draw.text(x + 272, y + 42 + i * 32, layer.ore, 13, layer.color)
+        end
+        draw.button("close", x + 110, y + 450, 180, 36, "Stay here", "304b3a", "fff3d7", true)
+        return
+    end
     draw.rect(x, y, 400, 500, "14102cf0")
     draw.text(x + 20, y + 36, "Quarry ledger", 24, gold)
-    draw.text(x + 20, y + 60, "Level " .. game.level .. "   " .. game.streak .. " in a row", 14, white)
+    draw.text(x + 20, y + 60, game.streak .. " in a row", 14, white)
     for i, stage in ipairs(stages) do
         local done = i <= game.stage
         local color = "ffffff70"
@@ -253,11 +296,14 @@ hook.Add("DrawMenu", "Quarry.ledger", function(menu)
         draw.text(x + 20, y + 84 + i * 26, stage.name, 15, color)
         draw.text(x + 300, y + 84 + i * 26, done and "owned" or stage.price, 15, color)
     end
-    draw.text(x + 20, y + 400, "Then dig a level deeper: start again,", 13, "ffffffb0")
-    draw.text(x + 20, y + 418, "and everything pays more for good.", 13, "ffffffb0")
+    draw.text(x + 20, y + 400, "Then open the lift to the next cavern: start", 13, "ffffffb0")
+    draw.text(x + 20, y + 418, "again, and everything pays more for good.", 13, "ffffffb0")
     draw.button("close", x + 110, y + 440, 180, 40, "Close", "304b3a", "fff3d7", true)
 end)
 
 hook.Add("Click", "Quarry.ledger", function(menu, button)
+    for i, id in ipairs(buttons) do
+        if button == id then net.send("ride", {layer = i}) end
+    end
     ui.close()
 end)

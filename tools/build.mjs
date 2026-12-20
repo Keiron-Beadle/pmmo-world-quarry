@@ -5,42 +5,86 @@ import { writeFileSync, readFileSync } from 'node:fs';
 const root = new URL('../', import.meta.url);
 const out = (path, value) => writeFileSync(new URL(path, root), JSON.stringify(value) + '\n');
 
-// ---- Layout, repeated in scripts/shared/rules.luau --------------------------
-export const LIMIT = 60;
-export const BASIN = 44; // flat quarry floor out to here, then terraces
-export const PLOTS = [-30, -10, 10, 30].flatMap(x => [-18, 18].map(z => ({ x, z, out: Math.sign(z) })));
+// ---- Layout ----------------------------------------------------------------
+// A 300 m square cut into sixteen 75 m cells. The middle four are the surface,
+// with sixteen plots. The outer twelve are roofed caverns, one for each layer
+// down, walled off from the surface and from each other: the lift is the only way in.
+export const LIMIT = 150, CELL = 75, FLOOR = -12, ROOF = -2.5;
+export const PLOTS = [-63, -45, -27, -9, 9, 27, 45, 63].flatMap(x => [-22, 22].map(z => ({ x, z, out: Math.sign(z) })));
+const ring = [[0, 0], [1, 0], [2, 0], [3, 0], [3, 1], [3, 2], [3, 3], [2, 3], [1, 3], [0, 3], [0, 2], [0, 1]]; // clockwise from the north-west
+const THEMES = [
+  ['Tunnels', '6b4a33', 'c8793d', 'Copper', 'ffb070'],
+  ['Old Mine', '57504a', 'b9c2cc', 'Tin', 'ffd9a0'],
+  ['Crypts', '4a4f5c', 'd5dde6', 'Silver', '9fc4ff'],
+  ['Fungal Grotto', '31503d', '7df0a0', 'Sporestone', '7dffb0'],
+  ['Flooded Caves', '2c4a5e', '5fd0ff', 'Aquamarine', '70d8ff'],
+  ['Crystal Hollows', '4a3566', 'd38cff', 'Amethyst', 'd9a0ff'],
+  ['Bone Pits', '6a6455', 'f3ead2', 'Ivory', 'fff0c8'],
+  ['Deep Dark', '15161c', '5a6cff', 'Voidstone', '5a6cff'],
+  ['Magma Veins', '4a2419', 'ff7a2a', 'Emberstone', 'ff8a40'],
+  ['Obsidian Halls', '1d1a26', 'a070ff', 'Obsidian', 'b090ff'],
+  ['The Abyss', '0c1418', '2affd0', 'Abyssal pearl', '2affd0'],
+  ['Hell', '3a0c0c', 'ff3020', 'Hellstone', 'ff4030'],
+];
+export const LAYERS = THEMES.map(([name, floor, ore, oreName, light], i) => ({
+  name, floor, ore, oreName, light, x: (ring[i][0] - 1.5) * CELL, z: (ring[i][1] - 1.5) * CELL,
+}));
+export const NODES = [[-18, -14], [16, -18], [2, 20]]; // ore nodes in each cavern, from its centre
 
 export function height(x, z) {
   const r = Math.max(Math.abs(x), Math.abs(z));
-  return r <= BASIN ? 0 : Math.min(30, Math.ceil((r - BASIN) / 4) * 3.5); // stepped quarry walls
+  if (r <= 70) return 0;                         // the surface
+  if (r <= 76) return 14;                        // the wall around it
+  const edge = v => Math.abs(v) % CELL < 3 || CELL - Math.abs(v) % CELL < 3;
+  return edge(x) || edge(z) ? 0 : FLOOR;         // cavern floors, with rock between them up to the roof
 }
 
-const N = 31, at = i => -LIMIT + i * 2 * LIMIT / (N - 1);
-const gravel = p => ({ center: [p.x, p.z + p.out * 2], size: [17, 19], color: 'b9ae9b', feather: 1.2 });
+const N = 61, at = i => -LIMIT + i * 2 * LIMIT / (N - 1);
+const half = CELL / 2;
 out('maps/quarry.json', {
   field_limit: LIMIT,
-  player_spawns: [-1.5, 1.5].flatMap(z => [-7, -5, -3, -1, 1, 3, 5, 7].map(x => [x, z])),
+  player_spawns: [-3, 3].flatMap(z => [-14, -10, -6, -2, 2, 6, 10, 14].map(x => [x, z])),
   portals: [
-    { url: 'https://github.com/Keiron-Beadle/pmmo-world-stairs', name: 'Infinite Stairs', x: -40, z: 0 },
-    { url: 'https://github.com/Keiron-Beadle/pmmo-world-lantern', name: 'Lantern Pass', x: 40, z: 0 },
+    { url: 'https://github.com/Keiron-Beadle/pmmo-world-stairs', name: 'Infinite Stairs', x: -60, z: 55 },
+    { url: 'https://github.com/Keiron-Beadle/pmmo-world-lantern', name: 'Lantern Pass', x: 60, z: 55 },
   ],
   ground_color: '8a7f70', sky_color: '6fa6dc', horizon_color: 'f1dcc0',
   terrain: Array.from({ length: N }, (_, r) => Array.from({ length: N }, (_, c) => height(at(c), at(r)))),
+  // One flat roof over each cavern, so nobody sees in from above and it is dark inside.
+  terrain_meshes: LAYERS.map(l => ({
+    color: '2a2622',
+    vertices: [[l.x - half, ROOF, l.z - half], [l.x + half, ROOF, l.z - half], [l.x + half, ROOF, l.z + half], [l.x - half, ROOF, l.z + half]],
+    triangles: [[0, 1, 2], [2, 3, 0]],
+  })),
+  prefabs: Object.fromEntries(LAYERS.map((l, i) => [`lamp${i + 1}`, { model: 'blocks', visual: 'lamp', size: [0.4, 2.4, 0.4], player_radius: 0.5, light: { color: l.light, height: 2.6, range: 20, energy: 4 } }])),
+  objects: LAYERS.flatMap((l, i) => [[-20, -20], [20, -20], [-20, 20], [20, 20]].map(([dx, dz]) => ({ prefab: `lamp${i + 1}`, x: l.x + dx, z: l.z + dz, color: l.light }))),
   environment: {
-    variation: '776c5f', noise_scale: 9, margin: 200,
-    fog_color: 'e8d6bc', fog_density: 0.005, clouds: 0.3, sun_color: 'ffe9c4',
+    variation: '776c5f', noise_scale: 9, margin: 60,
+    fog_color: 'e8d6bc', fog_density: 0.003, clouds: 0.3, sun_color: 'ffe9c4',
     patches: [
-      { center: [0, 0], size: [88, 7], color: '6b6258', feather: 1 }, // the haul road
-      ...PLOTS.map(gravel),
+      { center: [0, 0], size: [140, 8], color: '6b6258', feather: 1 }, // the haul road
+      { center: [0, 44], size: [14, 14], color: '4f4a45', feather: 1 }, // the lift yard
+      ...PLOTS.map(p => ({ center: [p.x, p.z + p.out * 2], size: [15, 19], color: 'b9ae9b', feather: 1.2 })),
+      ...LAYERS.map(l => ({ center: [l.x, l.z], size: [CELL, CELL], color: l.floor, feather: 0.5 })),
     ],
   },
   scenery: [
-    { visual: 'pine', origin: [0, 0, 0], spread: [59, 0, 59], count: 220, seed: 3, scale: [1.6, 3.4], yaw: [0, 6.283], shade: 0.35, exclude: [[-50, -50, 50, 50]] },
-    { visual: 'rock', origin: [0, 0, 0], spread: [56, 0, 56], count: 120, seed: 7, scale: [1.2, 4], yaw: [0, 6.283], shade: 0.3, exclude: [[-43, -43, 43, 43]] },
-    { visual: 'rock', origin: [0, 0, 0], spread: [43, 0, 43], count: 40, seed: 11, scale: [0.3, 0.9], yaw: [0, 6.283], shade: 0.3, exclude: [[-42, -30, 42, 30]] },
-    { visual: 'tuft', origin: [0, 0, 0], spread: [43, 0, 43], count: 260, seed: 13, scale: [0.5, 1.1], yaw: [0, 6.283], shade: 0.25, exclude: [[-42, -30, 42, 30]] },
+    { visual: 'pine', origin: [0, 0, 0], spread: [68, 0, 68], count: 120, seed: 3, scale: [1.2, 2.6], yaw: [0, 6.283], shade: 0.35, exclude: [[-72, -36, 72, 36], [-10, 36, 10, 52]] },
+    { visual: 'rock', origin: [0, 0, 0], spread: [68, 0, 68], count: 60, seed: 11, scale: [0.4, 1.4], yaw: [0, 6.283], shade: 0.3, exclude: [[-72, -36, 72, 36], [-10, 36, 10, 52]] },
+    { visual: 'tuft', origin: [0, 0, 0], spread: [68, 0, 68], count: 500, seed: 13, scale: [0.5, 1.1], yaw: [0, 6.283], shade: 0.25, exclude: [[-72, -36, 72, 36]] },
+    ...LAYERS.map((l, i) => ({ visual: 'rock', origin: [l.x, 0, l.z], spread: [32, 0, 32], count: 40, seed: 31 + i, scale: [0.8, 3.5], yaw: [0, 6.283], shade: 0.4, exclude: [[l.x - 8, l.z - 8, l.x + 8, l.z + 8]] })),
   ],
 });
+
+// The same layout for the scripts.
+const lua = v => typeof v === 'string' ? `"${v}"` : v;
+writeFileSync(new URL('scripts/shared/layers.luau', root), `-- Written by tools/build.mjs. Do not edit.
+shared.FLOOR = ${FLOOR}
+shared.NODES = {${NODES.map(([x, z]) => `{x = ${x}, z = ${z}}`).join(', ')}}
+shared.LAYERS = {
+${LAYERS.map(l => `    {name = ${lua(l.name)}, ore = ${lua(l.oreName)}, color = ${lua(l.ore)}, x = ${l.x}, z = ${l.z}},`).join('\n')}
+}
+`);
 
 // ---- Models ----------------------------------------------------------------
 let seed = 5; const rnd = () => (seed = seed * 48271 % 2147483647) / 2147483647;
@@ -83,6 +127,23 @@ out('models/drill.json', [
   part('cone', [0, 0.25, 0], [0.5, 0.5, 0.5], 'c9d1d9', { ...STEEL, rotation: [3.1416, 0, 0] }),
   part('gem', [0, 3.5, 0], [0.3, 0.4, 0.3], 'ff5a4f', { glow: true, ink: false }),
 ]);
+// An ore node for each layer: a boulder studded with that layer's glowing ore.
+LAYERS.forEach((l, i) => {
+  const parts = [part('round', [0, 0.8, 0], [2.6, 1.7, 2.2], '5c5751')];
+  for (let k = 0; k < 6; k++) parts.push(part('round', [Math.cos(k) * 1, 0.4 + rnd(), Math.sin(k) * 0.9], [0.8, 0.7, 0.8], ['6a645d', '4f4a45'][k % 2]));
+  for (let k = 0; k < 8; k++) parts.push(part('gem', [Math.cos(k * 1.9) * (0.5 + rnd()), 0.6 + rnd() * 1.2, Math.sin(k * 1.9) * (0.4 + rnd() * 0.8)], [0.32, 0.5, 0.32], l.ore, { glow: true, ink: false }));
+  out(`models/node${i + 1}.json`, parts);
+});
+out('models/rubble.json', [part('round', [0, 0.2, 0], [1.6, 0.4, 1.4], '4f4a45'), part('round', [0.5, 0.25, 0.3], [0.6, 0.4, 0.6], '6a645d'), part('round', [-0.5, 0.2, -0.2], [0.5, 0.3, 0.5], '5c5751')]);
+out('models/lamp.json', [part('pole', [0, 1.2, 0], [0.14, 2.4, 0.14], '3a332c'), part('gem', [0, 2.6, 0], [0.4, 0.5, 0.4], 'ffffff', { glow: true, ink: false, motion: 'pulse' })]);
+out('models/lift.json', [
+  part('cube', [0, 0.1, 0], [3, 0.2, 3], '4a4f57', STEEL),
+  ...[[-1.4, -1.4], [1.4, -1.4], [-1.4, 1.4], [1.4, 1.4]].map(([x, z]) => part('pole', [x, 1.8, z], [0.16, 3.4, 0.16], 'e2a12b')),
+  part('cube', [0, 3.5, 0], [3, 0.2, 3], 'e2a12b'),
+  part('gem', [0, 3.9, 0], [0.4, 0.5, 0.4], '7df08a', { glow: true, ink: false, motion: 'pulse' }),
+]);
+// A smelter with a drill rig beside it, so a plot needs no separate drill entity.
+out('models/rig.json', [...JSON.parse(readFileSync(new URL('models/smelter.json', root), 'utf8')), ...JSON.parse(readFileSync(new URL('models/drill.json', root), 'utf8')).map(p => ({ ...p, position: [p.position[0] + 0.5, p.position[1], p.position[2] - 3] }))]);
 out('models/pad.json', [
   part('cube', [0, 0.06, 0], [1.8, 0.12, 1.8], '3b4a3f'),
   part('cube', [0, 0.14, 0], [1.4, 0.05, 1.4], '7df08a', { glow: true, ink: false }),

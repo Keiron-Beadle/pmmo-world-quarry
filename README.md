@@ -1,11 +1,11 @@
 # Quarry Tycoon
 
-A world for Project MMO. Up to eight players each get a quarry plot.
+A world for Project MMO. Up to sixteen players each get a quarry plot on the surface, above twelve caverns reached by lift.
 
 - **Mine** your rock face with a click or `E`.
 - **Sell** ore at your depot with `E`, until you build a smelter that sells for you.
 - **Buy** the next upgrade on the green pad: better picks, hired goats, a drill rig, richer veins.
-- **Dig deeper** once you own everything: the quarry starts again one level down, where everything pays more for good.
+- **Open the lift** once you own everything: the quarry starts again, everything pays more for good, and the next cavern down is yours to mine. Tunnels, Old Mine, Crypts ... all the way to Hell. Nobody can follow you below a cavern they have not opened themselves.
 - **Chain** swings to fill the combo bar, and watch for a **rich seam**: twelve seconds of swings paying five times over.
 - **Lend a hand** at a neighbour's rock face and you both get paid.
 - **Come back daily** for a bonus that grows over seven days in a row.
