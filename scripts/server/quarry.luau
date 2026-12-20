@@ -148,7 +148,7 @@ local function build(plot)
         end
     end
     if not profile then
-        sign:set("Sign", {title = "Free plot", detail = "Press E to claim it", plot = plot, free = true})
+        sign:set("Sign", {title = "Free plot", detail = "Stand here and press F", plot = plot, free = true})
         for _, part in ipairs({"rock", "depot", "plift", "block"}) do remove(part .. plot) end
         return
     end
@@ -463,7 +463,14 @@ hook.Add("Input", "Quarry.use", function(player, key, entity)
     local profile = profiles[player.id]
     if not profile then return end
     if key == "F" then
-        setDown(player, profile)
+        -- No plot yet: F claims the free plot they are standing on, with no aiming needed.
+        if not profile.plot and player.x then
+            for plot, at in ipairs(PLOTS) do
+                if math.abs(player.x - at.x) <= shared.PLOT and math.abs(player.z - at.z) <= shared.PLOT then claim(player, profile, plot) end
+            end
+        else
+            setDown(player, profile)
+        end
         return
     end
     if not entity then return end

@@ -152,13 +152,14 @@ test('an autoclicker gains nothing past the limit', () => {
 test('plots are found and claimed, one each, and a returning player gets theirs back', () => {
   const g = new Game(), a = g.join('Ana', {}, false, false); g.step(2);
   assert.equal(a.view.plot, undefined); assert.equal(a.view.coins, '0'); assert.ok(a.client.frame().some(t => /Find a free plot/.test(t)));
-  assert.deepEqual(g.entities.get('sign5').data.get('Sign'), { title: 'Free plot', detail: 'Press E to claim it', plot: 5, free: true }); assert.ok(!g.entities.has('rock5'));
+  assert.deepEqual(g.entities.get('sign5').data.get('Sign'), { title: 'Free plot', detail: 'Stand here and press F', plot: 5, free: true }); assert.ok(!g.entities.has('rock5'));
   g.use(a, 'E', 'sign5'); g.step(HZ); assert.equal(a.view.plot, 5); assert.equal(a.store.home, 5); 
   assert.equal(g.entities.get('sign5').data.get('Sign').title, 'Ana'); for (const part of ['rock5', 'depot5', 'plift5']) assert.ok(g.entities.has(part), part);
   g.use(a, 'E', 'sign6'); g.step(); assert.match(a.notice, /already have a plot/); assert.ok(!g.entities.has('rock6'));
   const b = g.join('Bo', {}, false, false); g.step(2); g.use(b, 'E', 'sign5'); g.step(); assert.equal(b.view.plot, undefined);
   g.use(b, 'E', 'depot5'); g.step(); assert.match(b.notice, /Ana's quarry/);
-  g.use(b, 'E', 'sign6'); g.step(HZ); g.use(b, 'Mouse1', 'rock5'); g.step(); assert.equal(b.view.coins, '1'); assert.equal(a.view.helped, 1, 'lending a hand pays both');
+  b.x = 0; b.z = 0; g.hooks.fire('Input', g.api(b), 'F'); g.step(); assert.equal(b.view.plot, undefined, 'F in town claims nothing');
+  b.x = 78 + 6; b.z = -15 - 7; g.hooks.fire('Input', g.api(b), 'F'); g.step(HZ); assert.equal(b.view.plot, 6, 'F anywhere on a free plot claims it'); g.use(b, 'Mouse1', 'rock5'); g.step(); assert.equal(b.view.coins, '1'); assert.equal(a.view.helped, 1, 'lending a hand pays both');
   g.leave(a); g.step(2); assert.equal(g.entities.get('sign5').data.get('Sign').title, 'Free plot'); assert.ok(!g.entities.has('plift5'));
   const again = g.join('Ana', a.store); g.step(2); assert.equal(again.view.plot, 5, 'their old plot was free, so it is theirs again');
   // Twelve at once all fit, within the old entity limit.

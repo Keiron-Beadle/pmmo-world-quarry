@@ -318,11 +318,11 @@ hook.Add("Draw", "Quarry.claim", function()
     if game.plot or not game.coins then return end
     local cx = view.width / k / 2
     draw.rect(k * (cx - 230), k * 96, k * 460, k * 40, ink)
-    draw.text(k * (cx - 212), k * 122, "Find a free plot and press [E] on its sign to claim it", k * 17, gold)
+    draw.text(k * (cx - 212), k * 122, "Find a free plot, stand on it and press [F] to claim it", k * 17, gold)
     local target = view.target
     if target and target.Sign and target.Sign.free and target.distance <= shared.REACH then
         draw.rect(k * (cx - 190), k * (view.height / k - 56), k * 380, k * 36, ink)
-        draw.text(k * (cx - 172), k * (view.height / k - 32), "[E]  Claim this plot", k * 16, white)
+        draw.text(k * (cx - 172), k * (view.height / k - 32), "[F] or [E]  Claim this plot", k * 16, white)
     end
 end)
 
