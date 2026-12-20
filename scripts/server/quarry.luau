@@ -148,7 +148,7 @@ local function build(plot)
         end
     end
     if not profile then
-        sign:set("Sign", {title = "Free plot", detail = "Stand here and press F", plot = plot, free = true})
+        sign:set("Sign", {title = "Free plot", detail = "Stand here and press B", plot = plot, free = true})
         for _, part in ipairs({"rock", "depot", "plift", "block"}) do remove(part .. plot) end
         return
     end
@@ -256,7 +256,8 @@ hook.Add("Tick", "Quarry.save", save)
 
 -- ---- Playing ----------------------------------------------------------------
 input.bind("E", shared.REACH)
-input.bind("F") -- put down what you carry, where you stand
+input.bind("B") -- put down what you carry, or claim the plot you stand on
+input.bind("F") -- the same; B is the key other worlds are known to use this way
 input.bind("Mouse1", shared.REACH) -- in case the pickaxe is not in hand
 
 -- Swings are counted per second so an autoclicker gains nothing past the limit.
@@ -407,7 +408,7 @@ net.receive("buy", function(player, data)
         profile.coins = profile.coins - cost
         profile.crate = i
         save(player)
-        outbox[player.id] = "Carry it to your plot and press F to unbox it."
+        outbox[player.id] = "Carry it to your plot and press B to unbox it."
     end
 end)
 
@@ -462,8 +463,8 @@ end
 hook.Add("Input", "Quarry.use", function(player, key, entity)
     local profile = profiles[player.id]
     if not profile then return end
-    if key == "F" then
-        -- No plot yet: F claims the free plot they are standing on, with no aiming needed.
+    if key == "F" or key == "B" then
+        -- No plot yet: this claims the free plot they are standing on, with no aiming needed.
         if not profile.plot and player.x then
             for plot, at in ipairs(PLOTS) do
                 if math.abs(player.x - at.x) <= shared.PLOT and math.abs(player.z - at.z) <= shared.PLOT then claim(player, profile, plot) end
@@ -482,7 +483,7 @@ hook.Add("Input", "Quarry.use", function(player, key, entity)
         else
             profile.moving = machine.track
             build(profile.plot)
-            outbox[player.id] = "Carry it where you want it and press F."
+            outbox[player.id] = "Carry it where you want it and press B."
         end
         return
     end

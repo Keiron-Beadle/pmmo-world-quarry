@@ -88,7 +88,7 @@ class Game {
   press(p, key, dx = 0, dz = 0) { assert.ok(key in this.binds); const at = PLOTS[p.view.plot - 1]; p.x = at.x + dx; p.z = at.z + dz; this.hooks.fire('Input', this.api(p), key); this.step(); }
   // Buy crate `i` at its shelf, carry it home and unbox it on clear ground.
   shop(p, i) { p.x = -10 + i * 4; p.z = -21; this.send(p, 'buy', { track: i }); this.step(); }
-  buy(p, i) { this.shop(p, i); this.press(p, 'F', ...[[0, 0], [-5, -4], [4, 4], [-5, 5]][i - 1]); }
+  buy(p, i) { this.shop(p, i); this.press(p, 'B', ...[[0, 0], [-5, -4], [4, 4], [-5, 5]][i - 1]); }
 }
 const S = o => ({ v: 2, day: TODAY, ...o }); // a save from this version
 
@@ -152,7 +152,7 @@ test('an autoclicker gains nothing past the limit', () => {
 test('plots are found and claimed, one each, and a returning player gets theirs back', () => {
   const g = new Game(), a = g.join('Ana', {}, false, false); g.step(2);
   assert.equal(a.view.plot, undefined); assert.equal(a.view.coins, '0'); assert.ok(a.client.frame().some(t => /Find a free plot/.test(t)));
-  assert.deepEqual(g.entities.get('sign5').data.get('Sign'), { title: 'Free plot', detail: 'Stand here and press F', plot: 5, free: true }); assert.ok(!g.entities.has('rock5'));
+  assert.deepEqual(g.entities.get('sign5').data.get('Sign'), { title: 'Free plot', detail: 'Stand here and press B', plot: 5, free: true }); assert.ok(!g.entities.has('rock5'));
   g.use(a, 'E', 'sign5'); g.step(HZ); assert.equal(a.view.plot, 5); assert.equal(a.store.home, 5); 
   assert.equal(g.entities.get('sign5').data.get('Sign').title, 'Ana'); for (const part of ['rock5', 'depot5', 'plift5']) assert.ok(g.entities.has(part), part);
   g.use(a, 'E', 'sign6'); g.step(); assert.match(a.notice, /already have a plot/); assert.ok(!g.entities.has('rock6'));

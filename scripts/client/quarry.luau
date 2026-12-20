@@ -69,7 +69,7 @@ local where = -1
 local rows = {"b1", "b2", "b3", "b4", "b5"}
 local said = 0 -- which of the cashier's answers is showing
 local talk = {
-    {id = "t1", ask = "How does the shop work?", one = "Press E at a shelf and buy a crate.", two = "Carry it home and press F on your plot."},
+    {id = "t1", ask = "How does the shop work?", one = "Press E at a shelf and buy a crate.", two = "Carry it home and press B on your plot."},
     {id = "t2", ask = "What should I buy first?", one = "A pick head or two, then a smelter kit so", two = "your ore sells itself. Goats come after."},
     {id = "t3", ask = "How do I go deeper?", one = "Dig out the blocked shaft by your lift. Every", two = "swing spends coins. Each cavern pays more."},
 }
@@ -213,10 +213,10 @@ hook.Add("Draw", "Quarry.hud", function()
     draw.rect(k * 30, k * 174, k * (272 * game.progress), k * 6, game.digReady and green or gold)
     if game.crate > 0 then
         draw.rect(k * (cx - 190), k * 144, k * 380, k * 34, ink)
-        draw.text(k * (cx - 172), k * 167, "Carrying: " .. tracks[game.crate].name .. ". Press [F] on your plot.", k * 15, gold)
+        draw.text(k * (cx - 172), k * 167, "Carrying: " .. tracks[game.crate].name .. ". Press [B] on your plot.", k * 15, gold)
     elseif game.moving > 0 then
         draw.rect(k * (cx - 190), k * 144, k * 380, k * 34, ink)
-        draw.text(k * (cx - 172), k * 167, "Moving: " .. tracks[game.moving].name .. ". Press [F] to put it down.", k * 15, gold)
+        draw.text(k * (cx - 172), k * 167, "Moving: " .. tracks[game.moving].name .. ". Press [B] to put it down.", k * 15, gold)
     end
 
     -- Who in this lobby has earned the most.
@@ -318,11 +318,11 @@ hook.Add("Draw", "Quarry.claim", function()
     if game.plot or not game.coins then return end
     local cx = view.width / k / 2
     draw.rect(k * (cx - 230), k * 96, k * 460, k * 40, ink)
-    draw.text(k * (cx - 212), k * 122, "Find a free plot, stand on it and press [F] to claim it", k * 17, gold)
+    draw.text(k * (cx - 212), k * 122, "Find a free plot, stand on it and press [B] to claim it", k * 17, gold)
     local target = view.target
     if target and target.Sign and target.Sign.free and target.distance <= shared.REACH then
         draw.rect(k * (cx - 190), k * (view.height / k - 56), k * 380, k * 36, ink)
-        draw.text(k * (cx - 172), k * (view.height / k - 32), "[F] or [E]  Claim this plot", k * 16, white)
+        draw.text(k * (cx - 172), k * (view.height / k - 32), "[B] or [E]  Claim this plot", k * 16, white)
     end
 end)
 
