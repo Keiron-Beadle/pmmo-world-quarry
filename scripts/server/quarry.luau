@@ -23,7 +23,37 @@ local rules = {
 local POWER = {1, 2, 3, 5}   -- ore a swing, by pick
 local VALUE = {1, 2, 5, 12}  -- coins an ore, by vein
 local VEINS = {"Stone", "Copper", "Silver", "Gold"}
-local stages = shared.STAGES
+-- DATA BEGIN (written by tools/build.mjs; edit there)
+local STAGES = {
+    {kind = "pick", cost = 15, price = "15", name = "Steel pick"},
+    {kind = "smelter", cost = 50, price = "50", name = "Smelter"},
+    {kind = "worker", cost = 150, price = "150", name = "Hire a goat"},
+    {kind = "vein", cost = 500, price = "500", name = "Copper vein"},
+    {kind = "pick", cost = 1200, price = "1200", name = "Jackhammer"},
+    {kind = "worker", cost = 3000, price = "3000", name = "Second goat"},
+    {kind = "drill", cost = 8000, price = "8000", name = "Drill rig"},
+    {kind = "vein", cost = 20000, price = "20k", name = "Silver vein"},
+    {kind = "worker", cost = 50000, price = "50k", name = "Third goat"},
+    {kind = "pick", cost = 120000, price = "120k", name = "Diamond bit"},
+    {kind = "vein", cost = 300000, price = "300k", name = "Gold vein"},
+}
+local LAYERS = {
+    {name = "Tunnels", ore = "Copper", color = "c8793d", x = -112.5, z = -112.5},
+    {name = "Old Mine", ore = "Tin", color = "b9c2cc", x = -37.5, z = -112.5},
+    {name = "Crypts", ore = "Silver", color = "d5dde6", x = 37.5, z = -112.5},
+    {name = "Fungal Grotto", ore = "Sporestone", color = "7df0a0", x = 112.5, z = -112.5},
+    {name = "Flooded Caves", ore = "Aquamarine", color = "5fd0ff", x = 112.5, z = -37.5},
+    {name = "Crystal Hollows", ore = "Amethyst", color = "d38cff", x = 112.5, z = 37.5},
+    {name = "Bone Pits", ore = "Ivory", color = "f3ead2", x = 112.5, z = 112.5},
+    {name = "Deep Dark", ore = "Voidstone", color = "5a6cff", x = 37.5, z = 112.5},
+    {name = "Magma Veins", ore = "Emberstone", color = "ff7a2a", x = -37.5, z = 112.5},
+    {name = "Obsidian Halls", ore = "Obsidian", color = "a070ff", x = -112.5, z = 112.5},
+    {name = "The Abyss", ore = "Abyssal pearl", color = "2affd0", x = -112.5, z = 37.5},
+    {name = "Hell", ore = "Hellstone", color = "ff3020", x = -112.5, z = -37.5},
+}
+local NODES = {{x = -18, z = -14}, {x = 16, z = -18}, {x = 2, z = 20}}
+-- DATA END
+local stages = STAGES
 local DEEPER = 1500000 -- opening the first cavern costs this; each one after costs more by the square of its number
 local BOARD_SIZE = 5
 
@@ -37,7 +67,7 @@ local function nextStage(profile)
     local stage = stages[profile.stage + 1]
     if stage then return {name = stage.name, cost = stage.cost} end
     local cost = DEEPER * (profile.depth + 1) * (profile.depth + 1)
-    local layer = shared.LAYERS[profile.depth + 1]
+    local layer = LAYERS[profile.depth + 1]
     return {name = layer and "Lift to " .. layer.name or "Dig deeper still", cost = math.min(rules.cap, cost), deeper = true}
 end
 
@@ -93,7 +123,7 @@ local function build(plot)
         for _, part in ipairs({"rock", "depot", "pad"}) do remove(part .. plot) end
         return
     end
-    sign:set("Sign", {title = profile.name, detail = profile.depth > 0 and "Reached " .. shared.LAYERS[math.min(profile.depth, #shared.LAYERS)].name or VEINS[profile.tier] .. " quarry"})
+    sign:set("Sign", {title = profile.name, detail = profile.depth > 0 and "Reached " .. LAYERS[math.min(profile.depth, #LAYERS)].name or VEINS[profile.tier] .. " quarry"})
     place("rock" .. plot, "rock" .. profile.tier, x, z + shared.ROCK_OUT * out, 3.4, 2.6):set("Rock", {plot = plot})
     place("depot" .. plot, profile.drills > 0 and "rig" or profile.smelter and "smelter" or "depot", x + shared.DEPOT_X, z, 2.4, 2):set("Depot", {plot = plot})
     local nxt = nextStage(profile)
@@ -140,9 +170,9 @@ hook.Add("Start", "Quarry.setup", function()
     for plot = 1, shared.PLOTS do build(plot) end
     -- The lift on the surface, and in every cavern a lift back up and some ore.
     place("lift0", "lift", 0, shared.LIFT_Z, 3, 3.6):set("Lift", {layer = 0})
-    for i, layer in ipairs(shared.LAYERS) do
+    for i, layer in ipairs(LAYERS) do
         place("lift" .. i, "lift", layer.x, layer.z, 3, 3.6):set("Lift", {layer = i})
-        for k, spot in ipairs(shared.NODES) do
+        for k, spot in ipairs(NODES) do
             place("node" .. i .. "_" .. k, "node" .. i, layer.x + spot.x, layer.z + spot.z, 2.6, 2.2):set("Node", {layer = i, spot = k, ore = layer.ore})
         end
     end
@@ -216,10 +246,7 @@ local function arrive(player, ready)
     save(player)
     if profile.plot then build(profile.plot) end
 end
-hook.Add("Join", "Quarry.arrive", function(player)
-    arrive(player, false)
-    player:spawnItem("pickaxe", true)
-end)
+hook.Add("Join", "Quarry.arrive", function(player) arrive(player, false) end)
 hook.Add("ProfileReady", "Quarry.arrive", function(player) arrive(player, true) end)
 hook.Add("Tick", "Quarry.save", save)
 
@@ -291,7 +318,7 @@ end
 local function ride(player, layer)
     local profile = profiles[player.id]
     if not profile then return end
-    local to = shared.LAYERS[layer]
+    local to = LAYERS[layer]
     if layer == 0 then
         player:teleport({x = 0, y = 0.9, z = shared.LIFT_Z - 4}, 0)
     elseif to and layer <= profile.depth then
@@ -390,9 +417,9 @@ ecs.on("PrimaryPressed", {"Pick", "ToolInput"}, function(tool)
             if owner == profile then mine(profile) else help(profile, owner) end
         end
     end
-    local layer = shared.LAYERS[profile.where or 0]
+    local layer = LAYERS[profile.where or 0]
     if not layer then return end
-    for k, spot in ipairs(shared.NODES) do
+    for k, spot in ipairs(NODES) do
         local dx, dz = holder.x - layer.x - spot.x, holder.z - layer.z - spot.z
         local entity = ecs.find("node" .. (profile.where or 0) .. "_" .. k)
         if entity and dx * dx + dz * dz <= 16 then strike(profile, entity) end

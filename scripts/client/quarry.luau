@@ -2,6 +2,36 @@
 -- this script watches those counters change and answers with sound, sparks and
 -- floating numbers. The goats are local models walking a loop, so they cost the
 -- server nothing.
+-- DATA BEGIN (written by tools/build.mjs; edit there)
+local STAGES = {
+    {kind = "pick", cost = 15, price = "15", name = "Steel pick"},
+    {kind = "smelter", cost = 50, price = "50", name = "Smelter"},
+    {kind = "worker", cost = 150, price = "150", name = "Hire a goat"},
+    {kind = "vein", cost = 500, price = "500", name = "Copper vein"},
+    {kind = "pick", cost = 1200, price = "1200", name = "Jackhammer"},
+    {kind = "worker", cost = 3000, price = "3000", name = "Second goat"},
+    {kind = "drill", cost = 8000, price = "8000", name = "Drill rig"},
+    {kind = "vein", cost = 20000, price = "20k", name = "Silver vein"},
+    {kind = "worker", cost = 50000, price = "50k", name = "Third goat"},
+    {kind = "pick", cost = 120000, price = "120k", name = "Diamond bit"},
+    {kind = "vein", cost = 300000, price = "300k", name = "Gold vein"},
+}
+local LAYERS = {
+    {name = "Tunnels", ore = "Copper", color = "c8793d", x = -112.5, z = -112.5},
+    {name = "Old Mine", ore = "Tin", color = "b9c2cc", x = -37.5, z = -112.5},
+    {name = "Crypts", ore = "Silver", color = "d5dde6", x = 37.5, z = -112.5},
+    {name = "Fungal Grotto", ore = "Sporestone", color = "7df0a0", x = 112.5, z = -112.5},
+    {name = "Flooded Caves", ore = "Aquamarine", color = "5fd0ff", x = 112.5, z = -37.5},
+    {name = "Crystal Hollows", ore = "Amethyst", color = "d38cff", x = 112.5, z = 37.5},
+    {name = "Bone Pits", ore = "Ivory", color = "f3ead2", x = 112.5, z = 112.5},
+    {name = "Deep Dark", ore = "Voidstone", color = "5a6cff", x = 37.5, z = 112.5},
+    {name = "Magma Veins", ore = "Emberstone", color = "ff7a2a", x = -37.5, z = 112.5},
+    {name = "Obsidian Halls", ore = "Obsidian", color = "a070ff", x = -112.5, z = 112.5},
+    {name = "The Abyss", ore = "Abyssal pearl", color = "2affd0", x = -112.5, z = 37.5},
+    {name = "Hell", ore = "Hellstone", color = "ff3020", x = -112.5, z = -37.5},
+}
+local NODES = {{x = -18, z = -14}, {x = 16, z = -18}, {x = 2, z = 20}}
+-- DATA END
 local ink = "14102cc0"
 local gold = "ffe14a"
 local white = "ffffff"
@@ -15,14 +45,14 @@ local float = 1   -- 0 to 1, the "+N" rising from the rock
 local cheer = 1   -- 0 to 1, the "Bought" flash
 local greeted = false
 local glow = 0
-local stages = shared.STAGES
+local stages = STAGES
 local deeper = -1
 local helped = -1
 local thanks = 1  -- 0 to 1, the "a neighbour helped" note
 local pulse = 0
 
 local sixteen = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
-local layers = shared.LAYERS
+local layers = LAYERS
 local rides = -1
 local three = {1, 2, 3}
 -- Names are spelled out because a client joins the number 6 to text as "6.0".

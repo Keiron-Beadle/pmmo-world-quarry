@@ -77,15 +77,35 @@ out('maps/quarry.json', {
   ],
 });
 
-// The same layout for the scripts.
-const lua = v => typeof v === 'string' ? `"${v}"` : v;
-writeFileSync(new URL('scripts/shared/layers.luau', root), `-- Written by tools/build.mjs. Do not edit.
-shared.FLOOR = ${FLOOR}
-shared.NODES = {${NODES.map(([x, z]) => `{x = ${x}, z = ${z}}`).join(', ')}}
-shared.LAYERS = {
-${LAYERS.map(l => `    {name = ${lua(l.name)}, ore = ${lua(l.oreName)}, color = ${lua(l.ore)}, x = ${l.x}, z = ${l.z}},`).join('\n')}
+// The upgrade list and the caverns, written into both scripts. A shared script
+// holds only plain numbers, so each side gets its own copy of these lists.
+const STAGES = [
+  ['pick', 15, '15', 'Steel pick'],
+  ['smelter', 50, '50', 'Smelter'],
+  ['worker', 150, '150', 'Hire a goat'],
+  ['vein', 500, '500', 'Copper vein'],
+  ['pick', 1200, '1200', 'Jackhammer'],
+  ['worker', 3000, '3000', 'Second goat'],
+  ['drill', 8000, '8000', 'Drill rig'],
+  ['vein', 20000, '20k', 'Silver vein'],
+  ['worker', 50000, '50k', 'Third goat'],
+  ['pick', 120000, '120k', 'Diamond bit'],
+  ['vein', 300000, '300k', 'Gold vein'],
+];
+const data = `-- DATA BEGIN (written by tools/build.mjs; edit there)
+local STAGES = {
+${STAGES.map(([kind, cost, price, name]) => `    {kind = "${kind}", cost = ${cost}, price = "${price}", name = "${name}"},`).join('\n')}
 }
-`);
+local LAYERS = {
+${LAYERS.map(l => `    {name = "${l.name}", ore = "${l.oreName}", color = "${l.ore}", x = ${l.x}, z = ${l.z}},`).join('\n')}
+}
+local NODES = {${NODES.map(([x, z]) => `{x = ${x}, z = ${z}}`).join(', ')}}
+-- DATA END`;
+for (const side of ['server', 'client']) {
+  const url = new URL(`scripts/${side}/quarry.luau`, root), text = readFileSync(url, 'utf8');
+  if (!/-- DATA BEGIN[^]*-- DATA END/.test(text)) throw Error(`no DATA markers in ${side}`);
+  writeFileSync(url, text.replace(/-- DATA BEGIN[^]*-- DATA END/, () => data));
+}
 
 // ---- Models ----------------------------------------------------------------
 let seed = 5; const rnd = () => (seed = seed * 48271 % 2147483647) / 2147483647;

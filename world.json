@@ -5,6 +5,7 @@
   "max_players": 16,
   "files": [
     "hud.json",
+    "inventory.json",
     "materials.json",
     "audio/back.wav",
     "audio/buy.wav",
@@ -46,7 +47,6 @@
     "scripts/client/quarry.luau",
     "scripts/entities/pickaxe.luau",
     "scripts/server/quarry.luau",
-    "scripts/shared/layers.luau",
     "scripts/shared/rules.luau"
   ]
 }

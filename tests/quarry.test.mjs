@@ -9,7 +9,7 @@ import { run, toTable, fromTable, Table, pairs, ipairs, math } from './luau.mjs'
 const root = new URL('../', import.meta.url), read = p => readFileSync(new URL(p, root), 'utf8');
 const TODAY = Math.floor(1797000000 / 86400);
 const world = JSON.parse(read('world.json')), HZ = 60, ID = /^[A-Za-z0-9_-]{1,64}$/;
-const SHARED = ['scripts/shared/rules.luau', 'scripts/shared/layers.luau'], CLIENT = [...SHARED, 'scripts/client/quarry.luau'];
+const SHARED = ['scripts/shared/rules.luau'], CLIENT = [...SHARED, 'scripts/client/quarry.luau'];
 const tonumber = v => { const n = v === '' ? NaN : Number(v); return Number.isNaN(n) ? undefined : n; };
 function checkFields(f, where) {
   assert.ok(Object.keys(f).length <= (where === 'view' ? 48 : 12), `${where} has ${Object.keys(f).length} fields`);
@@ -41,6 +41,7 @@ class Game {
     this.on = {}; this.prefabs = {};
     const ecs = toTable({ on: (e, need, fn) => { this.on[e] = fn; }, prefab: (id, c, o) => { this.prefabs[id] = fromTable(c); assert.ok(world.files.includes(`models/${this.prefabs[id].Model.id}.json`)); }, now: () => 1797000000 + offset + Math.floor(this.tick / HZ), find: id => this.entities.get(id), spawn: id => this.spawn(id) });
     const shared = new Table(); for (const f of SHARED) run(read(f), { shared });
+    for (const [k, v] of shared.map) assert.equal(typeof v, 'number', `shared.${k} must be a plain number`);
     this.receivers = {};
     run(read('scripts/entities/pickaxe.luau'), { ecs });
     run(read('scripts/server/quarry.luau'), { shared, ecs, net: toTable({ receive: (n, fn) => { this.receivers[n] = fn; } }), HZ, hook: this.hooks.table, pairs, ipairs, math: toTable(math), input: toTable({ bind: (k, r) => { this.binds[k] = r; } }), tonumber });
@@ -163,7 +164,7 @@ test('the board keeps the five richest and survives a restart', () => {
 
 test('the pickaxe mines at your rock, helps at a neighbour\'s, and a click never counts twice', () => {
   const g = new Game(), p = g.join('Ana'), q = g.join('Bo'); g.step(2);
-  assert.equal(p.tools, 1, 'one pickaxe each');
+  assert.deepEqual(JSON.parse(read('inventory.json')).starter, [{ kind: 'pickaxe', slot: 'main' }]);
   g.swing(p, -63, -25); g.use(p, 'Mouse1', 'rock1'); g.step(); assert.equal(p.view.mined, 1); assert.equal(p.anim.clip, 'swing');
   g.step(10); g.swing(p, 0, 0); g.step(); assert.equal(p.view.mined, 1, 'nothing to hit by the road');
   g.step(10); g.swing(p, -63, 25); g.step(); assert.equal(q.view.helped, 1);
