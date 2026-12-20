@@ -5,7 +5,6 @@
   "max_players": 12,
   "files": [
     "hud.json",
-    "inventory.json",
     "materials.json",
     "audio/back.wav",
     "audio/buy.wav",

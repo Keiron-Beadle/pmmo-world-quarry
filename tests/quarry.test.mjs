@@ -213,7 +213,7 @@ test('the screen ranks the players in this lobby by what they have earned', () =
 
 test('the pickaxe mines at your rock, helps at a neighbour\'s, and a click never counts twice', () => {
   const g = new Game(), p = g.join('Ana'), q = g.join('Bo'); g.step(2);
-  assert.deepEqual(JSON.parse(read('inventory.json')).starter, [{ kind: 'pickaxe', slot: 'main' }]);
+  assert.ok(!world.files.includes('inventory.json'), 'the game no longer accepts one');
   g.swing(p, -70, -73); g.use(p, 'Mouse1', 'rock1'); g.step(); assert.equal(p.view.mined, 1); assert.equal(p.anim.clip, 'swing');
   g.step(10); g.swing(p, 0, 0); g.step(); assert.equal(p.view.mined, 1, 'nothing to hit by the road');
   g.step(10); g.swing(p, -25, -78); g.step(); assert.equal(q.view.helped, 1);
