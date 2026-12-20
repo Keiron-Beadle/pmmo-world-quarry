@@ -223,7 +223,7 @@ test('the lift goes only to caverns you have opened, and their ore nodes pay, cr
   // The menu: twelve caverns, only the opened ones enabled, and a click asks for the ride.
   const c = p.client; c.frame(); c.view.set('target', toTable({ distance: 2, Lift: { layer: 0, plot: 2 } })); c.hooks.fire('Input', 'E', true); assert.equal(c.menu ?? null, null, 'not at a neighbour\'s shaft');
   c.view.set('target', toTable({ distance: 2, Lift: { layer: 0, plot: 1 } })); c.hooks.fire('Input', 'E', true); assert.equal(c.menu, 'lift');
-  c.drawn = []; c.hooks.fire('DrawMenu', 'lift'); assert.ok(c.drawn.includes('Hell') && c.drawn.includes('Dig to Crypts   6.0M') && c.drawn.length <= 64);
+  c.drawn = []; c.hooks.fire('DrawMenu', 'lift'); assert.ok(c.drawn.includes('Hell') && c.drawn.includes('Dig to Crypts   6M') && c.drawn.length <= 64);
   c.hooks.fire('Click', 'lift', 'dig'); assert.deepEqual(c.sent.pop(), ['dig', {}]);
   c.hooks.fire('Click', 'lift', 'L2'); assert.deepEqual(c.sent, [['ride', { layer: 2 }]]); assert.equal(c.menu, null);
 });
