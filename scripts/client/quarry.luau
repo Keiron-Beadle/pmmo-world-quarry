@@ -57,14 +57,21 @@ local prices = {"p1", "p2", "p3", "p4"}
 local levels = {"l1", "l2", "l3", "l4"}
 local crates = {"crate1", "crate2", "crate3", "crate4"}
 local picked = 1 -- the shelf the buy popup is about
-local deeper = -1
+local depth = -1
 local helped = -1
 local thanks = 1  -- 0 to 1, the "a neighbour helped" note
 local pulse = 0
 
 local plots = PLOTS
 local layers = LAYERS
-local rides = -1
+local where = -1
+local rows = {"b1", "b2", "b3", "b4", "b5"}
+local said = 0 -- which of the cashier's answers is showing
+local talk = {
+    {id = "t1", ask = "How does the shop work?", one = "Press E at a shelf and buy a crate.", two = "Carry it home and unbox it on your green pad."},
+    {id = "t2", ask = "What should I buy first?", one = "A pick head or two, then a smelter kit so", two = "your ore sells itself. Goats come after."},
+    {id = "t3", ask = "How do I go deeper?", one = "Use the lift on your own plot. Each cavern", two = "down pays more, and nobody can follow you."},
+}
 local three = {1, 2, 3}
 -- Names are spelled out because a client joins the number 6 to text as "6.0".
 local counts = {"w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8", "w9", "w10", "w11", "w12"}
@@ -85,12 +92,12 @@ hook.Add("Update", "Quarry.react", function(dt)
         mined = game.mined
         bought = game.bought
         sold = game.sold
-        deeper = game.deeper
+        depth = game.depth
         helped = game.helped
-        rides = game.rides
+        where = game.where
     end
-    if game.rides ~= rides then -- the lift arrived
-        rides = game.rides
+    if game.where ~= where then -- the lift arrived
+        where = game.where
         audio.play("back")
         camera.shake(0.2, 0.5)
     end
@@ -100,8 +107,8 @@ hook.Add("Update", "Quarry.react", function(dt)
         thanks = 0
         audio.play("sell")
     end
-    if game.deeper ~= deeper then -- dug a level deeper
-        deeper = game.deeper
+    if game.depth ~= depth then -- dug a level deeper
+        depth = game.depth
         audio.play("back")
         camera.shake(0.5, 0.8)
         scene.particles(rock, {color = "ffd92e", size = 0.2, lifetime = 1.5, amount = 60, speed = 7})
@@ -205,6 +212,15 @@ hook.Add("Draw", "Quarry.hud", function()
         draw.text(cx - 172, 167, "Carrying: " .. tracks[game.crate].name .. ". Unbox it on your pad.", 15, gold)
     end
 
+    -- Who in this lobby has earned the most.
+    draw.rect(16, 216, 300, 22, ink)
+    draw.text(30, 232, "TOP QUARRIES HERE", 11, "ffffff90")
+    for i, key in ipairs(rows) do
+        if game[key] then
+            draw.rect(16, 218 + i * 20, 300, 20, ink)
+            draw.text(30, 233 + i * 20, game[key], 14, i == 1 and gold or white)
+        end
+    end
     if float < 1 then
         draw.opacity(1 - float * float)
         draw.text(cx + 40, h * 0.45 - float * 40, game.swing, 28, game.smelter and gold or white)
@@ -246,7 +262,10 @@ hook.Add("Draw", "Quarry.hud", function()
     local target = view.target
     if not target or target.distance > shared.REACH then return end
     local part = target.Rock or target.Depot or target.Pad
-    if target.Crate then
+    if target.Cashier then
+        draw.rect(cx - 190, h - 56, 380, 36, ink)
+        draw.text(cx - 172, h - 32, "[E]  Talk to " .. target.Cashier.name, 16, white)
+    elseif target.Crate then
         draw.rect(cx - 190, h - 56, 380, 36, ink)
         draw.text(cx - 172, h - 32, "[E]  Buy " .. target.Crate.name .. " for " .. game[prices[target.Crate.track]] .. " coins", 16, white)
     elseif target.Node then
@@ -311,21 +330,10 @@ hook.Add("DrawWorld", "Quarry.signs", function(entity)
         draw.text(14, 58, entity.Crate.blurb, 15, white)
         draw.text(14, 84, (view.data[prices[entity.Crate.track]] or "?") .. " coins", 20, green)
         draw.text(200, 84, view.data[levels[entity.Crate.track]] or "", 15, "ffffffb0")
-    elseif entity.Lines and entity.distance < 14 then
-        local lines = entity.Lines
-        draw.billboard(2.05, 3)
-        draw.rect(0, 0, 320, 96, ink)
-        draw.text(10, 15, "RICHEST QUARRIES", 13, gold)
-        draw.text(10, 33, lines.n1 or "Nobody yet. Start digging!", 13, gold)
-        draw.text(250, 33, lines.s1 or "", 13, gold)
-        draw.text(10, 48, lines.n2 or "", 13, white)
-        draw.text(250, 48, lines.s2 or "", 13, white)
-        draw.text(10, 63, lines.n3 or "", 13, white)
-        draw.text(250, 63, lines.s3 or "", 13, white)
-        draw.text(10, 78, lines.n4 or "", 13, white)
-        draw.text(250, 78, lines.s4 or "", 13, white)
-        draw.text(10, 93, lines.n5 or "", 13, white)
-        draw.text(250, 93, lines.s5 or "", 13, white)
+    elseif entity.Cashier and entity.distance < 14 then
+        draw.billboard(1.7, 2.3)
+        draw.rect(0, 0, 320, 60, ink)
+        draw.text(14, 38, entity.Cashier.name .. "  /  Cashier", 26, gold)
     end
 end)
 
@@ -335,6 +343,9 @@ hook.Add("Input", "Quarry.menus", function(key, pressed)
     local target = view.target
     if key == "Q" then
         ui.open("ledger")
+    elseif key == "E" and target and target.Cashier and target.distance <= shared.REACH then
+        said = 0
+        ui.open("talk")
     elseif key == "E" and target and target.Crate and target.distance <= shared.REACH then
         picked = target.Crate.track
         ui.open("buy")
@@ -363,6 +374,22 @@ hook.Add("DrawMenu", "Quarry.ledger", function(menu)
         draw.button("close", x + 110, y + 450, 180, 36, "Stay here", "304b3a", "fff3d7", true)
         return
     end
+    -- The cashier: three questions, and her answer to the last one asked.
+    if menu == "talk" then
+        draw.rect(x, y + 80, 400, 330, "14102cf0")
+        draw.text(x + 20, y + 116, "Greta  /  Cashier", 22, gold)
+        draw.text(x + 20, y + 144, "Welcome to Quarry Supplies. Crates are on", 14, white)
+        draw.text(x + 20, y + 162, "the shelves at the back.", 14, white)
+        for i, line in ipairs(talk) do
+            draw.button(line.id, x + 20, y + 142 + i * 38, 360, 32, line.ask, "304b3a", "fff3d7", true)
+            if i == said then
+                draw.text(x + 20, y + 320, line.one, 14, gold)
+                draw.text(x + 20, y + 338, line.two, 14, gold)
+            end
+        end
+        draw.button("close", x + 110, y + 358, 180, 36, "Goodbye", "304b3a", "fff3d7", true)
+        return
+    end
     -- The shop's popup: what the crate is, what it costs, and a choice.
     if menu == "buy" then
         local track = tracks[picked]
@@ -378,7 +405,6 @@ hook.Add("DrawMenu", "Quarry.ledger", function(menu)
     end
     draw.rect(x, y, 400, 500, "14102cf0")
     draw.text(x + 20, y + 36, "Quarry ledger", 24, gold)
-    draw.text(x + 20, y + 60, game.streak .. " in a row", 14, white)
     for i, track in ipairs(tracks) do
         draw.rect(x + 20, y + 54 + i * 60, 8, 44, track.color)
         draw.text(x + 40, y + 74 + i * 60, track.name, 18, white)
@@ -394,6 +420,12 @@ hook.Add("DrawMenu", "Quarry.ledger", function(menu)
 end)
 
 hook.Add("Click", "Quarry.ledger", function(menu, button)
+    if menu == "talk" and button ~= "close" then -- an answer keeps the conversation open
+        for i, line in ipairs(talk) do
+            if button == line.id then said = i end
+        end
+        return
+    end
     for i, id in ipairs(buttons) do
         if button == id then net.send("ride", {layer = i}) end
     end

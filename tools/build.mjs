@@ -45,7 +45,20 @@ export function height(x, z) {
 }
 
 const N = 61, at = i => -LIMIT + i * 2 * LIMIT / (N - 1);
-const half = CELL / 2, town = [-16, -14, 16, 14];
+const half = CELL / 2, town = [-16, -26, 16, 14];
+// The shop: a room north of the town square with a door in its south wall. Walls and
+// roof are solid triangles, the same way the cavern roofs are made.
+const SHOP = { x0: -9, x1: 9, z0: -24, z1: -12, top: 4, door: 1.6, lintel: 2.8 };
+const quad = (a, b, c, d) => [a, b, c, d];
+const shopWalls = (({ x0, x1, z0, z1, top, door, lintel }) => [
+  quad([x0, 0, z0], [x1, 0, z0], [x1, top, z0], [x0, top, z0]),             // back
+  quad([x0, 0, z0], [x0, 0, z1], [x0, top, z1], [x0, top, z0]),             // west
+  quad([x1, 0, z0], [x1, 0, z1], [x1, top, z1], [x1, top, z0]),             // east
+  quad([x0, 0, z1], [-door, 0, z1], [-door, top, z1], [x0, top, z1]),       // front, left of the door
+  quad([door, 0, z1], [x1, 0, z1], [x1, top, z1], [door, top, z1]),         // front, right of the door
+  quad([-door, lintel, z1], [door, lintel, z1], [door, top, z1], [-door, top, z1]), // over the door
+])(SHOP);
+const mesh = (color, quads) => ({ color, vertices: quads.flat(), triangles: quads.flatMap((_, i) => [[i * 4, i * 4 + 1, i * 4 + 2], [i * 4 + 2, i * 4 + 3, i * 4]]) });
 const clear = [town, ...PLOTS.map(p => [p.x - 10, p.z - 11, p.x + 12, p.z + 11])];
 out('maps/quarry.json', {
   field_limit: LIMIT,
@@ -57,19 +70,23 @@ out('maps/quarry.json', {
   ground_color: '7d9a5c', sky_color: '6fa6dc', horizon_color: 'f1dcc0',
   terrain: Array.from({ length: N }, (_, r) => Array.from({ length: N }, (_, c) => height(at(c), at(r)))),
   // Over each cavern, a roof to walk on that matches the grass, and a dark ceiling just under it.
-  terrain_meshes: LAYERS.flatMap(l => [[ROOF, '7d9a5c'], [ROOF - 0.6, '2a2622']].map(([y, color]) => ({
+  terrain_meshes: [
+    mesh('8a5a3c', shopWalls),
+    mesh('4a3326', [quad([SHOP.x0 - 0.6, SHOP.top, SHOP.z0 - 0.6], [SHOP.x1 + 0.6, SHOP.top, SHOP.z0 - 0.6], [SHOP.x1 + 0.6, SHOP.top, SHOP.z1 + 0.6], [SHOP.x0 - 0.6, SHOP.top, SHOP.z1 + 0.6])]),
+    ...LAYERS.flatMap(l => [[ROOF, '7d9a5c'], [ROOF - 0.6, '2a2622']].map(([y, color]) => ({
     color,
     vertices: [[l.x - half, y, l.z - half], [l.x + half, y, l.z - half], [l.x + half, y, l.z + half], [l.x - half, y, l.z + half]],
     triangles: [[0, 1, 2], [2, 3, 0]],
-  }))),
-  prefabs: Object.fromEntries(LAYERS.map((l, i) => [`lamp${i + 1}`, { model: 'blocks', visual: 'lamp', size: [0.4, 2.4, 0.4], player_radius: 0.5, light: { color: l.light, height: 2.6, range: 20, energy: 4 } }])),
-  objects: LAYERS.flatMap((l, i) => [[-13, -13], [13, -13], [-13, 13], [13, 13]].map(([dx, dz]) => ({ prefab: `lamp${i + 1}`, x: l.x + dx, z: l.z + dz, color: l.light }))),
+  })))],
+  prefabs: Object.fromEntries([['shoplamp', { model: 'blocks', visual: 'lamp', size: [0.4, 2.4, 0.4], player_radius: 0.5, light: { color: 'ffd9a0', height: 2.8, range: 14, energy: 3 } }], ...LAYERS.map((l, i) => [`lamp${i + 1}`, { model: 'blocks', visual: 'lamp', size: [0.4, 2.4, 0.4], player_radius: 0.5, light: { color: l.light, height: 2.6, range: 20, energy: 4 } }])]),
+  objects: [{ prefab: 'shoplamp', x: -7.5, z: -22.5, color: 'ffd9a0' }, { prefab: 'shoplamp', x: 7.5, z: -13.5, color: 'ffd9a0' }, ...LAYERS.flatMap((l, i) => [[-13, -13], [13, -13], [-13, 13], [13, 13]].map(([dx, dz]) => ({ prefab: `lamp${i + 1}`, x: l.x + dx, z: l.z + dz, color: l.light })))],
   environment: {
     variation: '6a8a4e', noise_scale: 14, margin: 60,
     fog_color: 'e8d6bc', fog_density: 0.003, clouds: 0.3, sun_color: 'ffe9c4',
-    // The game allows sixteen patches: the town, and a floor for each cavern.
+    // The game allows sixteen patches: the town, the shop floor, and a floor for each cavern.
     patches: [
       { center: [0, 0], size: [34, 30], color: 'b9ae9b', feather: 3 },
+      { center: [0, -18], size: [18, 12], color: '8f7350', feather: 0.3 },
       ...LAYERS.map(l => ({ center: [l.x, l.z], size: [CELL, CELL], color: l.floor, feather: 0.5 })),
     ],
   },
@@ -186,15 +203,12 @@ out('models/sign.json', [
   part('pole', [0, 0.7, 0], [0.16, 1.4, 0.16], '4b3326'),
   part('cube', [0, 1.45, 0], [0.4, 0.08, 0.4], 'ffe14a', { glow: true, ink: false }),
 ]);
-out('models/board.json', [
-  part('cube', [0, 0.06, 0], [0.9, 0.12, 0.9], '5a5f73'),
-  part('pole', [0, 0.8, 0], [0.2, 1.5, 0.2], '4b3326'),
-  part('cube', [0, 1.55, 0], [0.5, 0.08, 0.5], 'ffe14a', { glow: true, ink: false }),
-]);
 // A worker: the Stairs goat in a hard hat, with an ore sack variant for the walk back.
 const goat = JSON.parse(readFileSync(new URL('tools/goat.json', root), 'utf8'));
 const hat = [part('round', [0.55, 1.22, 0], [0.34, 0.2, 0.34], 'ffcf2e'), part('cube', [0.62, 1.15, 0], [0.42, 0.04, 0.36], 'ffcf2e')];
 out('models/worker.json', [...goat, ...hat]);
+// The cashier is a goat too, behind a counter.
+out('models/cashier.json', [...goat, ...hat, part('cube', [1.1, 0.5, 0], [0.6, 1, 2.2], '6b4a33'), part('cube', [1.1, 1.03, 0], [0.7, 0.06, 2.3], '4b3326')]);
 out('models/loaded.json', [...goat, ...hat, part('round', [-0.1, 1.05, 0], [0.5, 0.4, 0.45], 'c8793d')]);
 // models/rock.json, tuft.json and pine.json are scenery kept as plain files.
 const held = { anchor: 'pick' };

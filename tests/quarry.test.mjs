@@ -181,10 +181,16 @@ test('the screen reacts to swings, sales and purchases, and draws the goats', ()
   for (let i = 0; i < 600; i++) { c.frame(); const [x, z] = [c.models[0].x, c.models[0].z]; assert.ok(x >= -76.1 && x <= -70 && z <= -68 && z >= -75, `goat at ${x},${z}`); }
 });
 
-test('the board keeps the five richest and survives a restart', () => {
-  const g = new Game(); ['A', 'B', 'C', 'D', 'E', 'F'].forEach((n, i) => g.join(n, S({ total: 100 * (i + 1) }))); g.step(HZ);
-  const board = g.entities.get('board').data;
-  assert.deepEqual([1, 2, 3, 4, 5].map(i => board.get('Board')[`score${i}`]), [600, 500, 400, 300, 200]); assert.equal(board.get('Lines').n1, '1   F');
+test('the screen ranks the players in this lobby by what they have earned', () => {
+  const g = new Game(); ['A', 'B', 'C', 'D', 'E', 'F'].forEach((n, i) => g.join(n, S({ total: 100 * (i + 1) }))); const idle = g.join('G', S({ total: 9999 }), false, false); g.step(HZ);
+  const a = g.players[0]; assert.deepEqual([a.view.b1, a.view.b2, a.view.b5, a.view.b6], ['1   F   600', '2   E   500', '5   B   200', undefined], 'five rows, and nobody without a plot');
+  assert.ok(a.client.frame().includes('1   F   600')); assert.ok(Object.keys(a.view).length <= 48, `${Object.keys(a.view).length} view fields`);
+  g.leave(g.players[5]); g.step(HZ); assert.equal(a.view.b1, '1   E   500', 'it is this lobby only'); assert.ok(!g.entities.has('board'));
+  // The shop is a room with the shelves and the cashier inside it.
+  for (const id of ['shelf1', 'shelf4', 'cashier']) { const at = g.entities.get(id).data.get('Position'); assert.ok(at.x > -9 && at.x < 9 && at.z > -24 && at.z < -12, id); }
+  const c = a.client; c.view.set('target', toTable({ distance: 2, Cashier: { name: 'Greta' } })); assert.ok(c.frame().includes('[E]  Talk to Greta'));
+  c.hooks.fire('Input', 'E', true); assert.equal(c.menu, 'talk'); c.hooks.fire('Click', 'talk', 't2'); assert.equal(c.menu, 'talk', 'asking keeps her talking');
+  c.drawn = []; c.hooks.fire('DrawMenu', 'talk'); assert.ok(c.drawn.includes('A pick head or two, then a smelter kit so')); c.hooks.fire('Click', 'talk', 'close'); assert.equal(c.menu, null);
 });
 
 test('the pickaxe mines at your rock, helps at a neighbour\'s, and a click never counts twice', () => {

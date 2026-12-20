@@ -61,13 +61,12 @@ local PLOTS = {
 local tracks = TRACKS
 local DIG = 50000 -- digging to cavern n costs this times n to the fourth
 local FIRST_DIG = 100 -- ponytail: cheap so the caverns can be looked at; drop this line's use once they are known to work
-local BOARD_SIZE = 5
 
 local now = 0
 local profiles = {} -- player ID -> saved progress and what it adds up to
 local owners = {}   -- plot number -> player ID
 local outbox = {}   -- player ID -> notice
-local top = {}      -- richest quarries, by coins ever earned
+local ranks = {}    -- who in this lobby has earned most, as lines of text
 
 -- What the next crate of one kind costs this player.
 local function price(profile, i)
@@ -134,40 +133,6 @@ local function build(plot)
     place("pad" .. plot, "pad", x + shared.PAD_X, z, 1.8, 1.3):set("Pad", {plot = plot, name = "Delivery pad", cost = "Unbox crates here"})
 end
 
-local function publish()
-    local fields, lines = {}, {}
-    for i, entry in ipairs(top) do
-        fields["name" .. i], fields["score" .. i] = entry.name, entry.score
-        lines["n" .. i], lines["s" .. i] = i .. "   " .. entry.name, "" .. entry.score
-    end
-    local board = ecs.find("board")
-    if board then
-        board:set("Board", fields)
-        board:set("Lines", lines)
-    end
-end
-
-local function submit(name, score)
-    local mine
-    for _, entry in ipairs(top) do
-        if entry.name == name then mine = entry end
-    end
-    if mine then
-        if score <= mine.score then return end
-        mine.score = score
-    else
-        if #top == BOARD_SIZE then
-            if score <= top[BOARD_SIZE].score then return end
-            top[BOARD_SIZE] = nil
-        end
-        top[#top + 1] = {name = name, score = score}
-    end
-    for i = #top, 2, -1 do
-        if top[i].score > top[i - 1].score then top[i], top[i - 1] = top[i - 1], top[i] end
-    end
-    publish()
-end
-
 hook.Add("Start", "Quarry.setup", function()
     -- Plots belong to whoever is here now, so nothing from an earlier session stays.
     for plot = 1, shared.PLOTS do build(plot) end
@@ -176,9 +141,11 @@ hook.Add("Start", "Quarry.setup", function()
         for _, part in ipairs({"sign", "rock", "depot", "pad"}) do remove(part .. plot) end
     end
     -- The shop in town: a shelf for each kind of crate.
-    place("shop", "sign", 0, -13.5, 0.6, 1.6):set("Sign", {title = "Quarry Supplies", detail = "Buy a crate, carry it home"})
+    remove("board") -- the richest quarries sign of an earlier version
+    place("shop", "sign", 3.2, -10.8, 0.6, 1.6):set("Sign", {title = "Quarry Supplies", detail = "Come in: crates on the shelves"})
+    place("cashier", "cashier", -7, -15.5, 1.6, 1.6):set("Cashier", {name = "Greta"})
     for i, track in ipairs(tracks) do
-        place("shelf" .. i, "shelf" .. i, -15 + i * 6, -12, 1.5, 1.4):set("Crate", {track = i, name = track.name, blurb = track.blurb})
+        place("shelf" .. i, "shelf" .. i, -10 + i * 4, -22.9, 1.5, 1.4):set("Crate", {track = i, name = track.name, blurb = track.blurb})
     end
     -- In every cavern, a lift back up and some ore.
     for i, layer in ipairs(LAYERS) do
@@ -187,13 +154,6 @@ hook.Add("Start", "Quarry.setup", function()
             place("node" .. i .. "_" .. k, "node" .. i, layer.x + spot.x, layer.z + spot.z, 2.6, 2.2):set("Node", {layer = i, spot = k, ore = layer.ore})
         end
     end
-    local saved = place("board", "board", 0, -8, 0.9, 1.6):get("Board")
-    if not saved then return end
-    for i = 1, BOARD_SIZE do
-        local name, score = saved["name" .. i], tonumber(saved["score" .. i] or "")
-        if name and score then top[#top + 1] = {name = name, score = score} end
-    end
-    publish()
 end)
 
 -- ---- Saving -----------------------------------------------------------------
@@ -212,7 +172,6 @@ local function save(player)
             profile.saved[key] = profile[key]
         end
     end
-    if profile.total > 0 then submit(profile.name, profile.total) end
 end
 
 -- A signed-in profile arrives after the player joins, so this runs twice and
@@ -356,7 +315,6 @@ local function ride(player, layer)
         return
     end
     profile.where = layer
-    profile.rides = (profile.rides or 0) + 1
 end
 net.receive("ride", function(player, data) ride(player, math.floor(tonumber(data.layer) or -1)) end)
 
@@ -371,7 +329,6 @@ net.receive("dig", function(player)
     end
     profile.coins = profile.coins - cost
     profile.depth = profile.depth + 1
-    profile.deeper = (profile.deeper or 0) + 1
     tally(profile)
     save(player)
     build(profile.plot)
@@ -510,16 +467,17 @@ local function viewOf(profile)
         plot = profile.plot, crate = profile.crate,
         coins = short(profile.coins), stock = "" .. profile.stock, smelter = profile.smelter,
         rate = "+" .. short(profile.rate) .. " /s", swing = "+" .. short(profile.hit or 0),
-        depth = profile.depth, where = profile.where or 0, rides = profile.rides or 0, chain = "x" .. profile.combo, deeper = profile.deeper or 0, helped = profile.helped or 0,
+        depth = profile.depth, where = profile.where or 0, chain = "x" .. profile.combo, helped = profile.helped or 0,
         combo = now - profile.last <= rules.combo_gap * HZ and profile.combo or 0,
         seam = math.max(0, ((profile.seamUntil or 0) - now) / HZ),
-        streak = "Day " .. profile.streak, daily = now < (profile.awayUntil or 0) and profile.daily or nil,
+        daily = now < (profile.awayUntil or 0) and profile.daily or nil,
         next = dig and "Dig to " .. LAYERS[profile.depth + 1].name or "The bottom of the world",
         progress = dig and math.min(1, profile.coins / dig) or 1,
         dig = dig and short(dig) or "", digReady = dig ~= nil and profile.coins >= dig,
         mined = profile.mined, bought = profile.bought, sold = profile.sold or 0,
         away = now < (profile.awayUntil or 0) and profile.away or nil,
     }
+    for i, row in ipairs(ranks) do data["b" .. i] = row end
     -- What each shelf charges this player, and how many of each they have unboxed.
     for i, track in ipairs(tracks) do
         data["p" .. i] = short(price(profile, i))
@@ -535,6 +493,21 @@ end
 
 hook.Add("Step", "Quarry.run", function(tick, players)
     now = tick
+    -- Once a second, rank the players here by what they have earned.
+    if now % HZ == 0 then
+        local list = {}
+        for _, player in ipairs(players) do
+            local profile = profiles[player.id]
+            if profile and profile.plot then list[#list + 1] = profile end
+        end
+        for i = 2, #list do
+            for k = i, 2, -1 do
+                if list[k].total > list[k - 1].total then list[k], list[k - 1] = list[k - 1], list[k] end
+            end
+        end
+        ranks = {}
+        for i = 1, math.min(5, #list) do ranks[i] = i .. "   " .. list[i].name .. "   " .. short(list[i].total) end
+    end
     local present = {}
     for _, player in ipairs(players) do
         local id = player.id

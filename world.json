@@ -12,7 +12,6 @@
     "audio/no.wav",
     "audio/pick.wav",
     "audio/sell.wav",
-    "models/board.json",
     "models/depot.json",
     "models/drill.json",
     "models/lamp.json",
@@ -55,6 +54,7 @@
     "models/shelf1.json",
     "models/shelf2.json",
     "models/shelf3.json",
-    "models/shelf4.json"
+    "models/shelf4.json",
+    "models/cashier.json"
   ]
 }
